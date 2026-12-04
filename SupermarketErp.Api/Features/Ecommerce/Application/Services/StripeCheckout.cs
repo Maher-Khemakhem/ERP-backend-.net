@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -44,11 +44,26 @@ public sealed class StripeCheckoutService(
         var order = await ReadOwnedOrder(customerId, orderId, ct);
         var checkout = await PrepareCheckout(order, quote, ct);
         if (checkout.Status == "EXPIRED") throw new ConflictException("Stripe Checkout expired; cancel this order and place a new one.");
-        if (!string.IsNullOrWhiteSpace(checkout.Url)) return new StripeCheckoutResult(checkout.Url, ToQuote(checkout));
-
         var baseUrl = _returnBaseUrl.EndsWith('/') ? _returnBaseUrl : _returnBaseUrl + "/";
         var success = $"{baseUrl}?stripe_return=success&order={orderId}";
         var cancel = $"{baseUrl}?stripe_return=cancel&order={orderId}";
+        if (!string.IsNullOrWhiteSpace(checkout.Url) && checkout.SessionId is not null)
+        {
+            // Never reopen a session Stripe has already closed: it only shows "Vous avez terminé".
+            // A missed webhook leaves a paid session PENDING here, so settle it now and go to the success page.
+            var previous = await Retrieve(checkout.SessionId, ct);
+            if (previous.PaymentStatus == "paid")
+            {
+                await CompleteIfPaid(checkout, previous, ct);
+                return new StripeCheckoutResult(success, ToQuote(checkout));
+            }
+            if (previous.Status == "expired")
+            {
+                await UpdateCheckoutStatus(checkout.Id, "EXPIRED", ct);
+                throw new ConflictException("Stripe Checkout expired; cancel this order and place a new one.");
+            }
+            return new StripeCheckoutResult(checkout.Url, ToQuote(checkout));
+        }
         var form = new Dictionary<string, string>
         {
             ["mode"] = "payment",

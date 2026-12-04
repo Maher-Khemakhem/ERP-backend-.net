@@ -2,7 +2,9 @@ namespace SupermarketErp.Api.Features.Ecommerce;
 
 public sealed record StorefrontProductView(Guid Id, string Sku, string Name, Guid? FamilyId,
     string? FamilyName, string? FamilyImageUrl, string? ImageUrl, string UnitType, string UnitPrice,
-    decimal VatRate, decimal AvailableQuantity, bool InStock);
+    decimal VatRate, decimal AvailableQuantity, bool InStock,
+    // Promotion: UnitPrice is already discounted; RegularPrice is the price before it. All null/0 without one.
+    string? RegularPrice, decimal DiscountPercent, string? PromotionEndsAt);
 public sealed record QuantityRequest(Guid ProductId, decimal QuantityValue, string UnitType);
 public sealed record CartItemView(Guid ProductId, string ProductName, string Quantity, string UnitType,
     string UnitPrice, string LineTotal, decimal AvailableQuantity, bool InStock);

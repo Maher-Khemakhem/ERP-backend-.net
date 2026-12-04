@@ -43,9 +43,14 @@ public sealed class PricingService(
 
     public async Task<IReadOnlyDictionary<Guid, decimal>> CurrentUnitPrices(
         IReadOnlyCollection<Guid> productIds,
+        CancellationToken ct) =>
+        (await CurrentUnitPriceQuotes(productIds, ct)).ToDictionary(x => x.Key, x => x.Value.Price);
+
+    public async Task<IReadOnlyDictionary<Guid, UnitPriceQuote>> CurrentUnitPriceQuotes(
+        IReadOnlyCollection<Guid> productIds,
         CancellationToken ct)
     {
-        if (productIds.Count == 0) return new Dictionary<Guid, decimal>();
+        if (productIds.Count == 0) return new Dictionary<Guid, UnitPriceQuote>();
         var ids = productIds.ToArray();
         var prices = await db.ProductPrices.AsNoTracking()
             .Where(x => ids.Contains(x.ProductId)).ToDictionaryAsync(x => x.ProductId, ct);
@@ -58,8 +63,13 @@ public sealed class PricingService(
             x => x.Key,
             x =>
             {
-                var discount = promotions.FirstOrDefault(p => p.ProductId == x.Key)?.DiscountPercent ?? 0;
-                return decimal.Round((x.Value.UnitPrice ?? 0) * (1 - decimal.Round(discount / 100, 4)), 3, MidpointRounding.AwayFromZero);
+                var regular = x.Value.UnitPrice ?? 0;
+                var promotion = promotions.FirstOrDefault(p => p.ProductId == x.Key);
+                var discount = promotion?.DiscountPercent ?? 0;
+                var price = decimal.Round(regular * (1 - decimal.Round(discount / 100, 4)), 3, MidpointRounding.AwayFromZero);
+                return discount > 0 && price < regular
+                    ? new UnitPriceQuote(price, regular, discount, promotion!.ValidUntil)
+                    : new UnitPriceQuote(price, regular, 0, null);
             });
     }
 }

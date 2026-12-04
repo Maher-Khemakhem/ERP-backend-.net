@@ -48,6 +48,23 @@ public sealed class EcommerceFlowTests(ApiFixture fixture) : IClassFixture<ApiFi
         var view = await anonymous.GetFromJsonAsync<JsonElement>($"/api/store/products/{product}");
 
         Assert.Equal("8.000 TND", view.GetProperty("unitPrice").GetString());
+        // The store shows the promotion: the regular price struck through, the discount and when it ends.
+        Assert.Equal("10.000 TND", view.GetProperty("regularPrice").GetString());
+        Assert.Equal(20m, view.GetProperty("discountPercent").GetDecimal());
+        Assert.False(string.IsNullOrEmpty(view.GetProperty("promotionEndsAt").GetString()));
+    }
+
+    [Fact]
+    public async Task A_product_without_promotion_has_no_regular_price()
+    {
+        var product = await Api.ProductWithStock(price: 10m, quantity: 5, unitCost: 4m);
+        using var anonymous = fixture.Factory.CreateClient();
+
+        var view = await anonymous.GetFromJsonAsync<JsonElement>($"/api/store/products/{product}");
+
+        Assert.Equal(JsonValueKind.Null, view.GetProperty("regularPrice").ValueKind);
+        Assert.Equal(0m, view.GetProperty("discountPercent").GetDecimal());
+        Assert.Equal(JsonValueKind.Null, view.GetProperty("promotionEndsAt").ValueKind);
     }
 
     [Fact]
