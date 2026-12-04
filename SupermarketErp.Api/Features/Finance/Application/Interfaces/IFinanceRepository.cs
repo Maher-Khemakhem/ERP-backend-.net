@@ -16,6 +16,10 @@ public interface IFinanceRepository
 
     Task<IReadOnlyList<SupplierInvoiceEntity>> ListInvoices(CancellationToken ct);
     Task<SupplierInvoiceEntity?> FindInvoice(Guid id, CancellationToken ct);
+    /// <summary>True when the purchase order already has an invoice that is not cancelled.</summary>
+    Task<bool> OrderHasInvoice(Guid purchaseOrderId, CancellationToken ct);
+    /// <summary>Every invoice that is linked to a purchase order and not cancelled.</summary>
+    Task<IReadOnlyList<SupplierInvoiceEntity>> ListOrderInvoices(CancellationToken ct);
     void Add(SupplierInvoiceEntity invoice);
 
     Task<SupplierPaymentEntity?> FindPayment(string reference, CancellationToken ct);

@@ -68,7 +68,7 @@ public sealed class PosService(
             var till = await repository.FindTill(session.TillId, ct)
                 ?? throw new ConflictException($"Till not found: {session.TillId}");
             till.MarkClosed();
-            outbox.Publish("CashSessionClosed", new CashSessionClosedEvent(id, expectedCash, request.CountedCash));
+            outbox.Publish("CashSessionClosed", new CashSessionClosedEvent(id, expectedCash, session.CountedCash!.Value)); // as stored, to the millime
             return true;
         }, ct);
 

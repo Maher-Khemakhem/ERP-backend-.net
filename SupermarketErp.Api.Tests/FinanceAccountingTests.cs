@@ -17,11 +17,11 @@ public sealed class FinanceAccountingTests(ApiFixture fixture) : IClassFixture<A
     // ---- supplier invoices -----------------------------------------------------------------
 
     [Fact]
-    public async Task An_invoice_adds_vat_and_posts_goods_received_input_vat_and_payable()
+    public async Task An_invoice_without_a_receipt_adds_vat_and_posts_an_expense_input_vat_and_payable()
     {
         var supplier = await Api.CreateSupplier();
 
-        var invoice = await CreateInvoice(supplier, "INV-" + Guid.NewGuid().ToString("N")[..8], 100m, vatRate: 19m);
+        var invoice = await CreateInvoice(supplier, Number(), 100m, vatRate: 19m);
 
         Assert.Equal("100.000 TND", invoice.GetProperty("subtotal").GetString());
         Assert.Equal("19.000 TND", invoice.GetProperty("taxAmount").GetString());
@@ -33,11 +33,101 @@ public sealed class FinanceAccountingTests(ApiFixture fixture) : IClassFixture<A
         var journal = await Api.WaitForJournal($"supplier-invoice:{invoice.GetProperty("id").GetGuid()}");
         ErpApi.AssertBalanced(journal);
         var accounts = ErpApi.Accounts(journal);
-        Assert.Equal(100m, accounts["GOODS_RECEIVED_NOT_INVOICED"].Debit);
+        Assert.Equal(100m, accounts["PURCHASE_EXPENSES"].Debit); // nothing was received into stock (electricity, services...)
+        Assert.False(accounts.ContainsKey("GOODS_RECEIVED_NOT_INVOICED"));
         Assert.Equal(19m, accounts["INPUT_VAT"].Debit);
         Assert.Equal(119m, accounts["ACCOUNTS_PAYABLE"].Credit);
         Assert.Contains((await Api.GetOk("/api/finance/supplier-invoices")).EnumerateArray(),
             i => i.GetProperty("id").GetGuid() == invoice.GetProperty("id").GetGuid());
+    }
+
+    // ---- matching invoices to goods receipts -----------------------------------------------
+
+    [Fact]
+    public async Task An_invoice_for_a_receipt_clears_exactly_what_the_receipt_booked()
+    {
+        var (supplier, order) = await ReceivedOrder(quantity: 10m, unitCost: 4.5m); // 45.000 received
+
+        var invoice = await CreateInvoice(supplier, Number(), 45m, vatRate: 19m, order: order);
+
+        Assert.Equal(order, invoice.GetProperty("purchaseOrderId").GetGuid());
+        var accounts = ErpApi.Accounts(await Api.WaitForJournal($"supplier-invoice:{invoice.GetProperty("id").GetGuid()}"));
+        var receipt = ErpApi.Accounts(await Api.WaitForJournal($"goods-received:{order}"));
+        Assert.Equal(receipt["GOODS_RECEIVED_NOT_INVOICED"].Credit, accounts["GOODS_RECEIVED_NOT_INVOICED"].Debit); // back to zero
+        Assert.False(accounts.ContainsKey("PURCHASE_PRICE_VARIANCE"));
+        Assert.False(accounts.ContainsKey("PURCHASE_EXPENSES"));
+        Assert.Equal(8.55m, accounts["INPUT_VAT"].Debit);
+        Assert.Equal(53.55m, accounts["ACCOUNTS_PAYABLE"].Credit);
+    }
+
+    [Fact]
+    public async Task A_difference_between_the_invoice_and_the_receipt_is_a_purchase_price_variance()
+    {
+        var before = await ProfitAndLoss();
+        var (dearer, dearerOrder) = await ReceivedOrder(quantity: 30m, unitCost: 1.55m);  // 46.500 received
+        var (cheaper, cheaperOrder) = await ReceivedOrder(quantity: 10m, unitCost: 5m);   // 50.000 received
+
+        var above = await CreateInvoice(dearer, Number(), 48m, vatRate: 7m, order: dearerOrder);   // invoiced 1.500 more
+        var below = await CreateInvoice(cheaper, Number(), 49m, vatRate: 0m, order: cheaperOrder); // invoiced 1.000 less
+
+        var aboveLines = ErpApi.Accounts(await Api.WaitForJournal($"supplier-invoice:{above.GetProperty("id").GetGuid()}"));
+        Assert.Equal(46.5m, aboveLines["GOODS_RECEIVED_NOT_INVOICED"].Debit);
+        Assert.Equal(1.5m, aboveLines["PURCHASE_PRICE_VARIANCE"].Debit);
+        Assert.Equal(3.36m, aboveLines["INPUT_VAT"].Debit);
+        Assert.Equal(51.36m, aboveLines["ACCOUNTS_PAYABLE"].Credit);
+        var belowLines = ErpApi.Accounts(await Api.WaitForJournal($"supplier-invoice:{below.GetProperty("id").GetGuid()}"));
+        Assert.Equal(50m, belowLines["GOODS_RECEIVED_NOT_INVOICED"].Debit);
+        Assert.Equal(1m, belowLines["PURCHASE_PRICE_VARIANCE"].Credit);
+        Assert.Equal(49m, belowLines["ACCOUNTS_PAYABLE"].Credit);
+
+        var after = await ProfitAndLoss();
+        Assert.Equal(-0.5m, ErpApi.Money(after.GetProperty("purchasePriceVariance")) - ErpApi.Money(before.GetProperty("purchasePriceVariance")));
+        Assert.Equal(-0.5m, ErpApi.Money(after.GetProperty("netProfit")) - ErpApi.Money(before.GetProperty("netProfit")));
+    }
+
+    [Fact]
+    public async Task An_invoice_names_an_existing_supplier_and_a_received_order_of_that_supplier()
+    {
+        var supplier = await Api.CreateSupplier();
+        var (otherSupplier, otherOrder) = await ReceivedOrder(quantity: 1m, unitCost: 10m);
+        var product = await Api.CreateProduct();
+        var placedOnly = await Api.CreateOrder(supplier, (product, 1m, 10m));
+        await Api.PlaceOrder(placedOnly);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await TryInvoice(Guid.NewGuid(), Number(), 10m, 19m)).Status);                // unknown supplier
+        Assert.Equal(HttpStatusCode.BadRequest, (await TryInvoice(supplier, Number(), 10m, 19m, order: Guid.NewGuid())).Status); // unknown order
+        Assert.Equal(HttpStatusCode.BadRequest, (await TryInvoice(supplier, Number(), 10m, 19m, order: otherOrder)).Status);    // another supplier's order
+        Assert.Equal(HttpStatusCode.Conflict, (await TryInvoice(supplier, Number(), 10m, 19m, order: placedOnly)).Status);      // goods not received yet
+
+        Assert.Equal(0, await fixture.ScalarAsync<int>("SELECT COUNT(*) FROM finance.supplier_invoice WHERE supplier_id = @s", ("s", supplier)));
+        Assert.Equal(0, await fixture.ScalarAsync<int>("SELECT COUNT(*) FROM finance.supplier_invoice WHERE supplier_id = @s", ("s", otherSupplier)));
+    }
+
+    [Fact]
+    public async Task A_receipt_is_invoiced_only_once()
+    {
+        var (supplier, order) = await ReceivedOrder(quantity: 2m, unitCost: 10m);
+        await CreateInvoice(supplier, Number(), 20m, vatRate: 19m, order: order);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await TryInvoice(supplier, Number(), 20m, 19m, order: order)).Status);
+        Assert.Equal(1, await fixture.ScalarAsync<int>("SELECT COUNT(*) FROM finance.supplier_invoice WHERE purchase_order_id = @o", ("o", order)));
+    }
+
+    [Fact]
+    public async Task Procurement_can_see_whether_each_order_is_invoiced_and_paid()
+    {
+        var (supplier, order) = await ReceivedOrder(quantity: 2m, unitCost: 10m);
+        var invoice = await CreateInvoice(supplier, Number(), 20m, vatRate: 0m, order: order);
+        await Pay(invoice.GetProperty("id").GetGuid(), "PAY-" + Guid.NewGuid().ToString("N")[..8], 5m, "BANK");
+
+        using var response = await Send("INVENTORY_MANAGER", "/api/finance/purchase-order-billing");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var billing = (await response.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray()
+            .Single(b => b.GetProperty("purchaseOrderId").GetGuid() == order);
+        Assert.Equal(invoice.GetProperty("invoiceNumber").GetString(), billing.GetProperty("invoiceNumber").GetString());
+        Assert.Equal("PARTIALLY_PAID", billing.GetProperty("status").GetString());
+        Assert.Equal("15.000 TND", billing.GetProperty("outstanding").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send("CASHIER", "/api/finance/purchase-order-billing")).StatusCode);
     }
 
     [Fact]
@@ -172,7 +262,11 @@ public sealed class FinanceAccountingTests(ApiFixture fixture) : IClassFixture<A
         Assert.Equal("8.000 TND", report.GetProperty("costOfGoodsSold").GetString());
         Assert.Equal("12.000 TND", report.GetProperty("grossProfit").GetString());
         Assert.Equal("-3.800 TND", report.GetProperty("cashVariance").GetString());
-        Assert.Equal("8.200 TND", report.GetProperty("netProfit").GetString());
+        // Other tests of this class book supplier invoices on the same day, so check how net profit is made up:
+        // gross profit + cash variance + purchase price variance - expenses (12 - 3.8 = 8.2 without any invoice).
+        Assert.Equal(
+            8.2m + ErpApi.Money(report.GetProperty("purchasePriceVariance")) - ErpApi.Money(report.GetProperty("purchaseExpenses")),
+            ErpApi.Money(report.GetProperty("netProfit")));
         Assert.Equal(HttpStatusCode.BadRequest, (await Api.Send(HttpMethod.Get, "/api/finance/reports/profit-and-loss?from=2026-03-02&to=2026-03-01")).Status);
         Assert.Equal(HttpStatusCode.OK, (await Api.Send(HttpMethod.Get, "/api/finance/reports/profit-and-loss")).Status); // defaults to this month
     }
@@ -215,18 +309,39 @@ public sealed class FinanceAccountingTests(ApiFixture fixture) : IClassFixture<A
 
     // ---- helpers ---------------------------------------------------------------------------
 
+    private static string Number() => "INV-" + Guid.NewGuid().ToString("N")[..8];
+
     private async Task<(HttpStatusCode Status, JsonElement Body)> TryInvoice(Guid supplier, string number, decimal subtotal, decimal vat,
-        DateOnly? issue = null, DateOnly? due = null) =>
+        DateOnly? issue = null, DateOnly? due = null, Guid? order = null) =>
         await Api.Post("/api/finance/supplier-invoices", new
         {
-            supplierId = supplier, invoiceNumber = number, subtotal, vatRate = vat, issueDate = issue, dueDate = due
+            supplierId = supplier, purchaseOrderId = order, invoiceNumber = number, subtotal, vatRate = vat, issueDate = issue, dueDate = due
         });
 
-    private async Task<JsonElement> CreateInvoice(Guid supplier, string number, decimal subtotal, decimal vatRate)
+    private async Task<JsonElement> CreateInvoice(Guid supplier, string number, decimal subtotal, decimal vatRate, Guid? order = null)
     {
-        var (status, body) = await TryInvoice(supplier, number, subtotal, vatRate);
+        var (status, body) = await TryInvoice(supplier, number, subtotal, vatRate, order: order);
         Assert.True(status == HttpStatusCode.OK, body.ToString());
         return body;
+    }
+
+    /// <summary>A new supplier and a one-line order from it that has been placed and received.</summary>
+    private async Task<(Guid Supplier, Guid Order)> ReceivedOrder(decimal quantity, decimal unitCost)
+    {
+        var supplier = await Api.CreateSupplier();
+        var product = await Api.CreateProduct();
+        var order = await Api.CreateOrder(supplier, (product, quantity, unitCost));
+        await Api.PlaceOrder(order);
+        var lines = await Api.OrderLineIdsByProduct(order);
+        var (status, body) = await Api.Receive(order, ErpApi.ReceiptLine(lines[product], quantity));
+        Assert.True(status == HttpStatusCode.OK, body.ToString());
+        return (supplier, order);
+    }
+
+    private Task<JsonElement> ProfitAndLoss()
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        return Api.GetOk($"/api/finance/reports/profit-and-loss?from={today.AddDays(-1):yyyy-MM-dd}&to={today.AddDays(1):yyyy-MM-dd}");
     }
 
     private Task<(HttpStatusCode Status, JsonElement Body)> TryPay(Guid invoice, string reference, decimal amount, string method) =>

@@ -14,7 +14,15 @@ public static class AccountCodes
     public const string GoodsReceivedNotInvoiced = "GOODS_RECEIVED_NOT_INVOICED";
     public const string AccountsPayable = "ACCOUNTS_PAYABLE";
     public const string CashVariance = "CASH_VARIANCE";
+    /// <summary>Supplier invoiced more (debit) or less (credit) than the value booked when the goods were received.</summary>
+    public const string PurchasePriceVariance = "PURCHASE_PRICE_VARIANCE";
+    /// <summary>Supplier invoices for things that never went into stock (electricity, maintenance, services).</summary>
+    public const string PurchaseExpenses = "PURCHASE_EXPENSES";
 }
+
+/// <summary>The goods receipt a supplier invoice is matched to, as Finance needs to know it.</summary>
+/// <param name="Value">The amount booked to "goods received not invoiced" when the goods arrived.</param>
+public sealed record GoodsReceipt(Guid PurchaseOrderId, Guid SupplierId, bool Received, decimal Value);
 
 public static class InvoiceStatus
 {
@@ -106,13 +114,27 @@ public sealed class SupplierInvoiceEntity
 
     public decimal Outstanding => TotalAmount - PaidAmount;
 
-    public static SupplierInvoiceEntity Create(Guid supplierId, Guid? purchaseOrderId, string? invoiceNumber, decimal subtotal,
-        decimal vatRate, DateOnly? issueDate, DateOnly? dueDate, DateOnly today, DateTimeOffset now)
+    /// <summary>
+    /// Records a supplier invoice. When it names a purchase order, <paramref name="receipt"/> is that order's goods
+    /// receipt: the order must exist, belong to the same supplier and have been received. (That the supplier exists
+    /// and that the order has no other invoice are checked by the service, which can see the other records.)
+    /// </summary>
+    public static SupplierInvoiceEntity Create(Guid supplierId, Guid? purchaseOrderId, GoodsReceipt? receipt, string? invoiceNumber,
+        decimal subtotal, decimal vatRate, DateOnly? issueDate, DateOnly? dueDate, DateOnly today, DateTimeOffset now)
     {
         if (supplierId == Guid.Empty || string.IsNullOrWhiteSpace(invoiceNumber) || subtotal <= 0 || vatRate is < 0 or > 100)
             throw new DomainValidationException("Invalid supplier invoice.");
         var issued = issueDate ?? today;
         if (dueDate is not null && dueDate < issued) throw new DomainValidationException("Due date cannot be before the issue date.");
+        if (purchaseOrderId is { } orderId)
+        {
+            if (receipt is null || receipt.PurchaseOrderId != orderId)
+                throw new DomainValidationException($"Purchase order not found: {orderId}");
+            if (receipt.SupplierId != supplierId)
+                throw new DomainValidationException("The purchase order belongs to another supplier.");
+            if (!receipt.Received)
+                throw new ConflictException("Only a received purchase order can be invoiced.");
+        }
 
         var net = Money(subtotal);
         var tax = Money(net * vatRate / 100m);
@@ -124,10 +146,29 @@ public sealed class SupplierInvoiceEntity
         };
     }
 
-    /// <summary>The accounting entry for receiving the invoice: the goods become a payable.</summary>
-    public IReadOnlyList<JournalLineInput> PostingLines()
+    /// <summary>
+    /// The accounting entry for receiving the invoice: what we owe becomes a supplier payable.
+    /// <list type="bullet">
+    /// <item>Linked to a receipt: it clears exactly what the receipt put in "goods received not invoiced", so that
+    /// account returns to zero; any difference between the invoice and the receipt is a purchase price variance.</item>
+    /// <item>Not linked: nothing was received into stock, so the net amount is an expense.</item>
+    /// </list>
+    /// </summary>
+    public IReadOnlyList<JournalLineInput> PostingLines(GoodsReceipt? receipt)
     {
-        var lines = new List<JournalLineInput> { new(AccountCodes.GoodsReceivedNotInvoiced, Subtotal, 0, "Invoice net amount") };
+        var lines = new List<JournalLineInput>();
+        if (receipt is null)
+        {
+            lines.Add(new(AccountCodes.PurchaseExpenses, Subtotal, 0, "Invoice net amount (not stocked)"));
+        }
+        else
+        {
+            var received = Money(receipt.Value);
+            if (received != 0) lines.Add(new(AccountCodes.GoodsReceivedNotInvoiced, received, 0, "Clear goods received"));
+            var variance = Subtotal - received;
+            if (variance > 0) lines.Add(new(AccountCodes.PurchasePriceVariance, variance, 0, "Invoiced above received value"));
+            else if (variance < 0) lines.Add(new(AccountCodes.PurchasePriceVariance, 0, -variance, "Invoiced below received value"));
+        }
         if (TaxAmount != 0) lines.Add(new(AccountCodes.InputVat, TaxAmount, 0, "Input VAT"));
         lines.Add(new(AccountCodes.AccountsPayable, 0, TotalAmount, "Supplier payable"));
         return lines;

@@ -51,7 +51,9 @@ public sealed class PurchaseOrderEntity
     public DateTimeOffset PlacedAt { get; private set; }
     public List<PurchaseOrderLineEntity> Lines { get; private set; } = [];
 
-    public decimal TotalCost => Lines.Sum(x => x.Quantity * x.UnitCost);
+    /// <summary>Quantity × unit cost of every line, rounded to the millime (TND has three decimals). Finance books
+    /// this amount at receipt and clears exactly the same amount when the supplier invoice arrives.</summary>
+    public decimal TotalCost => decimal.Round(Lines.Sum(x => x.Quantity * x.UnitCost), 3, MidpointRounding.AwayFromZero);
 
     public static PurchaseOrderEntity Draft(Guid supplierId, DateTimeOffset now) =>
         new() { Id = Guid.NewGuid(), SupplierId = supplierId, Status = PurchaseOrderStatus.Draft, PlacedAt = now };

@@ -46,6 +46,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IPricingManagementService, PricingManagementService>();
         services.AddScoped<IProcurementRepository, ProcurementRepository>();
         services.AddScoped<IProcurementService, ProcurementService>();
+        services.AddScoped<IPurchaseOrderLookup, PurchaseOrderLookup>();
         services.AddScoped<IFinanceRepository, FinanceRepository>();
         services.AddScoped<IFinanceService, FinanceService>();
         services.AddScoped<JournalPoster>();

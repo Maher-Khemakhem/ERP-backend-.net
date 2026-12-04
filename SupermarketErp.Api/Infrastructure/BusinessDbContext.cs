@@ -66,7 +66,7 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
         price.ToTable("product_price", "pricing").HasKey(x => x.Id);
         price.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
         price.Property(x => x.ProductId).HasColumnName("product_id");
-        price.Property(x => x.UnitPrice).HasColumnName("unit_price").HasPrecision(38, 2);
+        price.Property(x => x.UnitPrice).HasColumnName("unit_price").HasPrecision(19, 3);
 
         var promotion = b.Entity<PromotionEntity>();
         promotion.ToTable("promotion", "pricing").HasKey(x => x.Id);
@@ -89,9 +89,9 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
         entry.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
         entry.Property(x => x.StockLevelId).HasColumnName("stock_level_id");
         entry.Property(x => x.LotId).HasColumnName("lot_id");
-        entry.Property(x => x.OnHandValue).HasColumnName("on_hand_value").HasPrecision(38, 2);
+        entry.Property(x => x.OnHandValue).HasColumnName("on_hand_value").HasPrecision(19, 3);
         entry.Property(x => x.OnHandUnitType).HasColumnName("on_hand_unit_type");
-        entry.Property(x => x.ReservedValue).HasColumnName("reserved_value").HasPrecision(38, 2);
+        entry.Property(x => x.ReservedValue).HasColumnName("reserved_value").HasPrecision(19, 3);
         entry.Property(x => x.ReservedUnitType).HasColumnName("reserved_unit_type");
 
         var lot = b.Entity<LotEntity>();
@@ -102,7 +102,7 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
         lot.Property(x => x.ExpiryDate).HasColumnName("expiry_date");
         lot.Property(x => x.ReceivedDate).HasColumnName("received_date");
         lot.Property(x => x.SupplierReference).HasColumnName("supplier_reference").HasMaxLength(255).IsUnicode(false);
-        lot.Property(x => x.UnitCost).HasColumnName("unit_cost").HasPrecision(38, 2);
+        lot.Property(x => x.UnitCost).HasColumnName("unit_cost").HasPrecision(19, 3);
 
         var supplier = b.Entity<SupplierEntity>();
         supplier.ToTable("supplier", "procurement").HasKey(x => x.Id);
@@ -124,9 +124,9 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
         pol.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
         pol.Property(x => x.PurchaseOrderId).HasColumnName("purchase_order_id");
         pol.Property(x => x.ProductId).HasColumnName("product_id");
-        pol.Property(x => x.Quantity).HasColumnName("value").HasPrecision(38, 2);
+        pol.Property(x => x.Quantity).HasColumnName("value").HasPrecision(19, 3);
         pol.Property(x => x.UnitType).HasColumnName("unit_type");
-        pol.Property(x => x.UnitCost).HasColumnName("unit_cost").HasPrecision(38, 2);
+        pol.Property(x => x.UnitCost).HasColumnName("unit_cost").HasPrecision(19, 3);
         var alert = b.Entity<LowStockAlertEntity>();
         alert.ToTable("low_stock_alert", "procurement").HasKey(x => x.Id);
         alert.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
@@ -141,7 +141,7 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
         till.Property(x => x.TillNumber).HasColumnName("till_number"); till.Property(x => x.Status).HasColumnName("status"); till.Property(x => x.Version).HasColumnName("version").IsConcurrencyToken();
         var session = b.Entity<CashSessionEntity>(); session.ToTable("cash_session", "pos").HasKey(x => x.Id);
         session.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever(); session.Property(x => x.TillId).HasColumnName("till_id"); session.Property(x => x.CashierName).HasColumnName("cashier_name");
-        session.Property(x => x.OpeningFloat).HasColumnName("opening_float").HasPrecision(38, 2); session.Property(x => x.ExpectedCash).HasColumnName("expected_cash").HasPrecision(38, 2); session.Property(x => x.CountedCash).HasColumnName("counted_cash").HasPrecision(38, 2);
+        session.Property(x => x.OpeningFloat).HasColumnName("opening_float").HasPrecision(19, 3); session.Property(x => x.ExpectedCash).HasColumnName("expected_cash").HasPrecision(19, 3); session.Property(x => x.CountedCash).HasColumnName("counted_cash").HasPrecision(19, 3);
         session.Property(x => x.Status).HasColumnName("status"); session.Property(x => x.OpenedAt).HasColumnName("opened_at"); session.Property(x => x.ClosedAt).HasColumnName("closed_at"); session.Property(x => x.Version).HasColumnName("version").IsConcurrencyToken();
         var transaction = b.Entity<PosTransactionEntity>(); transaction.ToTable("pos_transaction", "pos").HasKey(x => x.Id);
         transaction.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever(); transaction.Property(x => x.CashSessionId).HasColumnName("cash_session_id"); transaction.Property(x => x.Status).HasColumnName("status"); transaction.Property(x => x.PaymentMethod).HasColumnName("payment_method"); transaction.Property(x => x.StartedAt).HasColumnName("started_at"); transaction.Property(x => x.CompletedAt).HasColumnName("completed_at"); transaction.Property(x => x.Version).HasColumnName("version").IsConcurrencyToken();
@@ -165,13 +165,13 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
         je.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.JournalEntryId).OnDelete(DeleteBehavior.Cascade);
         var jl = b.Entity<JournalLineEntity>(); jl.ToTable("journal_line", "finance").HasKey(x => x.Id);
         jl.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever(); jl.Property(x => x.JournalEntryId).HasColumnName("journal_entry_id");
-        jl.Property(x => x.AccountCode).HasColumnName("account_code"); jl.Property(x => x.DebitAmount).HasColumnName("debit_amount").HasPrecision(38, 2); jl.Property(x => x.CreditAmount).HasColumnName("credit_amount").HasPrecision(38, 2); jl.Property(x => x.Description).HasColumnName("description");
+        jl.Property(x => x.AccountCode).HasColumnName("account_code"); jl.Property(x => x.DebitAmount).HasColumnName("debit_amount").HasPrecision(19, 3); jl.Property(x => x.CreditAmount).HasColumnName("credit_amount").HasPrecision(19, 3); jl.Property(x => x.Description).HasColumnName("description");
         var le = b.Entity<LedgerEntryEntity>(); le.ToTable("ledger_entry", "finance").HasKey(x => x.Id);
-        le.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever(); le.Property(x => x.Type).HasColumnName("type"); le.Property(x => x.Amount).HasColumnName("amount").HasPrecision(38, 2); le.Property(x => x.Description).HasColumnName("description"); le.Property(x => x.ReferenceId).HasColumnName("reference_id"); le.Property(x => x.RecordedAt).HasColumnName("recorded_at");
+        le.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever(); le.Property(x => x.Type).HasColumnName("type"); le.Property(x => x.Amount).HasColumnName("amount").HasPrecision(19, 3); le.Property(x => x.Description).HasColumnName("description"); le.Property(x => x.ReferenceId).HasColumnName("reference_id"); le.Property(x => x.RecordedAt).HasColumnName("recorded_at");
         var si = b.Entity<SupplierInvoiceEntity>(); si.ToTable("supplier_invoice", "finance").HasKey(x => x.Id);
-        si.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever(); si.Property(x => x.SupplierId).HasColumnName("supplier_id"); si.Property(x => x.PurchaseOrderId).HasColumnName("purchase_order_id"); si.Property(x => x.InvoiceNumber).HasColumnName("invoice_number"); si.Property(x => x.Subtotal).HasColumnName("subtotal").HasPrecision(38, 2); si.Property(x => x.TaxAmount).HasColumnName("tax_amount").HasPrecision(38, 2); si.Property(x => x.TotalAmount).HasColumnName("total_amount").HasPrecision(38, 2); si.Property(x => x.PaidAmount).HasColumnName("paid_amount").HasPrecision(38, 2); si.Property(x => x.Status).HasColumnName("status"); si.Property(x => x.IssueDate).HasColumnName("issue_date"); si.Property(x => x.DueDate).HasColumnName("due_date"); si.Property(x => x.CreatedAt).HasColumnName("created_at"); si.Property(x => x.Version).HasColumnName("version");
+        si.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever(); si.Property(x => x.SupplierId).HasColumnName("supplier_id"); si.Property(x => x.PurchaseOrderId).HasColumnName("purchase_order_id"); si.Property(x => x.InvoiceNumber).HasColumnName("invoice_number"); si.Property(x => x.Subtotal).HasColumnName("subtotal").HasPrecision(19, 3); si.Property(x => x.TaxAmount).HasColumnName("tax_amount").HasPrecision(19, 3); si.Property(x => x.TotalAmount).HasColumnName("total_amount").HasPrecision(19, 3); si.Property(x => x.PaidAmount).HasColumnName("paid_amount").HasPrecision(19, 3); si.Property(x => x.Status).HasColumnName("status"); si.Property(x => x.IssueDate).HasColumnName("issue_date"); si.Property(x => x.DueDate).HasColumnName("due_date"); si.Property(x => x.CreatedAt).HasColumnName("created_at"); si.Property(x => x.Version).HasColumnName("version");
         var sp = b.Entity<SupplierPaymentEntity>(); sp.ToTable("supplier_payment", "finance").HasKey(x => x.Id);
-        sp.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever(); sp.Property(x => x.PaymentReference).HasColumnName("payment_reference"); sp.Property(x => x.InvoiceId).HasColumnName("invoice_id"); sp.Property(x => x.Amount).HasColumnName("amount").HasPrecision(38, 2); sp.Property(x => x.PaymentMethod).HasColumnName("payment_method"); sp.Property(x => x.PaidDate).HasColumnName("paid_date");
+        sp.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever(); sp.Property(x => x.PaymentReference).HasColumnName("payment_reference"); sp.Property(x => x.InvoiceId).HasColumnName("invoice_id"); sp.Property(x => x.Amount).HasColumnName("amount").HasPrecision(19, 3); sp.Property(x => x.PaymentMethod).HasColumnName("payment_method"); sp.Property(x => x.PaidDate).HasColumnName("paid_date");
         var ob = b.Entity<DotnetOutboxEntity>(); ob.ToTable("dotnet_outbox", "platform").HasKey(x => x.Id);
         ob.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever(); ob.Property(x => x.EventType).HasColumnName("event_type"); ob.Property(x => x.Payload).HasColumnName("payload"); ob.Property(x => x.OccurredAt).HasColumnName("occurred_at");
         ob.Property(x => x.ProcessedAt).HasColumnName("processed_at"); ob.Property(x => x.Attempts).HasColumnName("attempts"); ob.Property(x => x.LastError).HasColumnName("last_error");

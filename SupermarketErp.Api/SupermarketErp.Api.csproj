@@ -4,6 +4,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- No SupermarketErp.Api.exe launcher: Smart App Control blocks it even when signed.
+         dotnet run starts the DLL through dotnet.exe instead. -->
+    <UseAppHost>false</UseAppHost>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="BCrypt.Net-Next" Version="4.0.3" />
@@ -14,8 +17,14 @@
     <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" Version="10.2.3" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.2" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.14.0" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.0-rc.3.26522.148" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Migrations\*.sql" LogicalName="SupermarketErp.Api.Migrations.%(Filename)%(Extension)" />
   </ItemGroup>
+  <!-- Windows dev machines with Smart App Control: sign the built API so Windows lets it load.
+       Skipped on Linux/Docker builds and when the dev signing certificate is not installed. -->
+  <Target Name="SignDevBuild" AfterTargets="Build" Condition="'$(OS)' == 'Windows_NT'">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\build\Sign-DevBuild.ps1&quot; &quot;$(TargetPath)&quot;" />
+  </Target>
 </Project>

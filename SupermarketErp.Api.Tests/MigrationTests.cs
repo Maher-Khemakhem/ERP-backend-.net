@@ -53,6 +53,12 @@ public sealed class MigrationTests
             Assert.Equal(2, await Scalar<int>(scratch,
                 "SELECT COUNT(*) FROM sys.indexes WHERE is_unique = 1 AND has_filter = 1 AND name IN ('ux_online_order_payment_reference', 'ux_stripe_checkout_session_id')"));
 
+            // 0004: a purchase order has at most one active supplier invoice
+            Assert.Contains(applied, name => name.StartsWith("0004_"));
+            Assert.Contains(applied, name => name.StartsWith("0005_")); // three-decimal money and quantities (see PrecisionTests)
+            Assert.Equal(1, await Scalar<int>(scratch,
+                "SELECT COUNT(*) FROM sys.indexes WHERE is_unique = 1 AND has_filter = 1 AND name = 'ux_supplier_invoice_purchase_order'"));
+
             // the constraint now holds
             var duplicate = await Assert.ThrowsAsync<SqlException>(() => Run(scratch.ConnectionString,
                 $"INSERT INTO procurement.low_stock_alert(id, product_id, raised_at, acknowledged) VALUES (NEWID(), '{quiet}', SYSDATETIMEOFFSET(), 0)"));

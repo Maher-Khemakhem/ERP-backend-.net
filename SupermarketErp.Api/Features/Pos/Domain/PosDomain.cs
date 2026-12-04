@@ -74,10 +74,11 @@ public sealed class CashSessionEntity
     {
         if (string.IsNullOrWhiteSpace(cashierName)) throw new DomainValidationException("Cashier name is required.");
         if (openingFloat < 0) throw new DomainValidationException("Opening float cannot be negative.");
+        var drawer = Millimes(openingFloat);
         return new CashSessionEntity
         {
-            Id = Guid.NewGuid(), TillId = tillId, CashierName = cashierName.Trim(), OpeningFloat = openingFloat,
-            ExpectedCash = openingFloat, Status = SessionStatus.Open, OpenedAt = now
+            Id = Guid.NewGuid(), TillId = tillId, CashierName = cashierName.Trim(), OpeningFloat = drawer,
+            ExpectedCash = drawer, Status = SessionStatus.Open, OpenedAt = now
         };
     }
 
@@ -89,7 +90,7 @@ public sealed class CashSessionEntity
     /// <summary>Cash taken from a customer goes into the drawer.</summary>
     public void RecordCashTakings(decimal amount)
     {
-        ExpectedCash += amount;
+        ExpectedCash += Millimes(amount);
         Version++;
     }
 
@@ -99,12 +100,15 @@ public sealed class CashSessionEntity
         if (countedCash < 0) throw new DomainValidationException("Counted cash cannot be negative.");
         if (!IsOpen) throw new ConflictException($"Cash session is not open: {Id}");
         var expected = ExpectedCash;
-        CountedCash = countedCash;
+        CountedCash = Millimes(countedCash);
         Status = SessionStatus.Closed;
         ClosedAt = now;
         Version++;
         return expected;
     }
+
+    /// <summary>Cash is counted to the millime (TND has three decimals): the drawer never holds a finer amount.</summary>
+    private static decimal Millimes(decimal amount) => decimal.Round(amount, 3, MidpointRounding.AwayFromZero);
 }
 
 /// <summary>A customer's ticket: lines are added while it is in progress, then it is completed or voided.</summary>

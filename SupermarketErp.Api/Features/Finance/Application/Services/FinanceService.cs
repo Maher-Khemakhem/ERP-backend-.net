@@ -1,4 +1,5 @@
 using System.Globalization;
+using SupermarketErp.Api.Features.Procurement;
 using SupermarketErp.Api.Infrastructure;
 
 namespace SupermarketErp.Api.Features.Finance;
@@ -7,8 +8,13 @@ namespace SupermarketErp.Api.Features.Finance;
 /// Finance use cases: the books (journals and ledger), the profit-and-loss report, supplier invoices and payments,
 /// and card settlement. It orchestrates; the entities enforce the accounting rules (balanced postings, invoice
 /// VAT, payment limits). Postings are idempotent: the same event key is only booked once.
+/// Supplier invoices are matched to Procurement's goods receipts through its public contract.
 /// </summary>
-public sealed class FinanceService(IFinanceRepository repository, IUnitOfWork unitOfWork, JournalPoster poster) : IFinanceService
+public sealed class FinanceService(
+    IFinanceRepository repository,
+    IUnitOfWork unitOfWork,
+    JournalPoster poster,
+    IPurchaseOrderLookup procurement) : IFinanceService
 {
     // ---- the books -------------------------------------------------------------------------
 
@@ -45,9 +51,12 @@ public sealed class FinanceService(IFinanceRepository repository, IUnitOfWork un
         var outputVat = balances.GetValueOrDefault(AccountCodes.OutputVat);
         var costOfGoodsSold = -balances.GetValueOrDefault(AccountCodes.CostOfGoodsSold);
         var cashVariance = balances.GetValueOrDefault(AccountCodes.CashVariance);
+        var priceVariance = balances.GetValueOrDefault(AccountCodes.PurchasePriceVariance); // negative: paid more than received value
+        var purchaseExpenses = -balances.GetValueOrDefault(AccountCodes.PurchaseExpenses);
         var grossProfit = revenue - costOfGoodsSold;
+        var netProfit = grossProfit + cashVariance + priceVariance - purchaseExpenses;
         return new ProfitAndLossView(start.ToString("yyyy-MM-dd"), end.ToString("yyyy-MM-dd"), Money(revenue), Money(outputVat),
-            Money(costOfGoodsSold), Money(cashVariance), Money(grossProfit), Money(grossProfit + cashVariance));
+            Money(costOfGoodsSold), Money(cashVariance), Money(priceVariance), Money(purchaseExpenses), Money(grossProfit), Money(netProfit));
     }
 
     // ---- supplier invoices and payments ----------------------------------------------------
@@ -55,17 +64,34 @@ public sealed class FinanceService(IFinanceRepository repository, IUnitOfWork un
     public async Task<IReadOnlyList<InvoiceView>> ListInvoices(CancellationToken ct) =>
         (await repository.ListInvoices(ct)).Select(Invoice).ToArray();
 
+    /// <summary>
+    /// Records a supplier invoice. The supplier must exist; a linked purchase order must belong to that supplier,
+    /// have been received and not be invoiced yet (one invoice per receipt; the database enforces it too).
+    /// </summary>
     public async Task<InvoiceView> CreateInvoice(CreateInvoiceRequest request, CancellationToken ct)
     {
-        var invoice = SupplierInvoiceEntity.Create(request.SupplierId, request.PurchaseOrderId, request.InvoiceNumber, request.Subtotal,
-            request.VatRate, request.IssueDate, request.DueDate, DateOnly.FromDateTime(DateTime.Today), DateTimeOffset.UtcNow);
+        if (!await procurement.SupplierExists(request.SupplierId, ct))
+            throw new DomainValidationException($"Supplier not found: {request.SupplierId}");
+        GoodsReceipt? receipt = null;
+        if (request.PurchaseOrderId is { } orderId && await procurement.FindOrder(orderId, ct) is { } order)
+            receipt = new GoodsReceipt(order.Id, order.SupplierId, order.IsReceived, order.ReceivedValue);
+
+        var invoice = SupplierInvoiceEntity.Create(request.SupplierId, request.PurchaseOrderId, receipt, request.InvoiceNumber,
+            request.Subtotal, request.VatRate, request.IssueDate, request.DueDate, DateOnly.FromDateTime(DateTime.Today), DateTimeOffset.UtcNow);
         await unitOfWork.InTransaction(async () =>
         {
+            if (invoice.PurchaseOrderId is { } linked && await repository.OrderHasInvoice(linked, ct))
+                throw new ConflictException("This purchase order has already been invoiced.");
             repository.Add(invoice);
-            await Post($"supplier-invoice:{invoice.Id}", $"Supplier invoice {invoice.InvoiceNumber}", invoice.Id, invoice.PostingLines(), ct);
+            await Post($"supplier-invoice:{invoice.Id}", $"Supplier invoice {invoice.InvoiceNumber}", invoice.Id,
+                invoice.PostingLines(receipt), ct);
         }, ct);
         return Invoice(invoice);
     }
+
+    public async Task<IReadOnlyList<OrderBillingView>> ListOrderBilling(CancellationToken ct) =>
+        (await repository.ListOrderInvoices(ct)).Select(x => new OrderBillingView(
+            x.PurchaseOrderId!.Value, x.Id, x.InvoiceNumber, x.Status, Money(x.TotalAmount), Money(x.Outstanding))).ToArray();
 
     /// <summary>
     /// Pays (part of) an invoice. The payment reference makes it idempotent: repeating a request returns the invoice

@@ -43,7 +43,8 @@ public sealed partial class ModuleBoundaryTests
         ["Pos"] = ["Auth", "Inventory", "Pricing"],
         ["Ecommerce"] = ["Auth", "Inventory", "Pricing"],
         ["Procurement"] = ["Auth", "Inventory"],
-        ["Finance"] = ["Auth"],
+        // Finance matches supplier invoices to goods receipts, read through IPurchaseOrderLookup.
+        ["Finance"] = ["Auth", "Procurement"],
     };
 
     [Fact]

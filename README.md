@@ -18,6 +18,34 @@ The Supermarket ERP API is the backend for a supermarket operations platform. It
 
 The backend is a .NET 10 ASP.NET Core modular monolith: one API process organized into feature areas such as Auth, Inventory, POS, Procurement, Finance, and Ecommerce. SQL Server stores application data. Background workers process financial events and expire unpaid online orders.
 
+## Connected applications
+
+Two separate web applications use this API. They share one database, one login system, and one stock count.
+
+```mermaid
+flowchart LR
+    Staff["ERP back office<br/>(ERP_frontend, :5173)"] -->|"/api, /uploads"| Api["Supermarket ERP API<br/>:8080"]
+    Shop["Customer storefront<br/>(storefront, :5174)"] -->|"/api/store, /uploads"| Api
+    Api --> Db[(SQL Server)]
+    Shop -->|redirect to pay| Stripe[Stripe test checkout]
+    Stripe -->|"webhook /api/store/stripe/webhook"| Api
+```
+
+| Application | Repository | Users | Dev server |
+|---|---|---|---|
+| ERP back office | [ERP_frontend](https://github.com/Maher-Khemakhem/ERP_frontend) | Staff roles | `https://localhost:5173` |
+| Customer storefront | [storefront](https://github.com/Maher-Khemakhem/storefront) | Customers | `http://localhost:5174` |
+
+**Development.** Both Vite dev servers proxy `/api` and `/uploads` to `http://localhost:8080`, so the frontends need no API URL setting and CORS is not involved. In the Development environment the API also accepts browser requests from any `localhost`, loopback, or private-network origin that uses a non-default port, so a frontend can call the API directly or from another device on your network.
+
+**Production.** Browsers can only call the API from origins listed in `CORS_ALLOWED_ORIGINS`. List both applications, comma separated:
+
+```text
+CORS_ALLOWED_ORIGINS=https://erp.example.com,https://shop.example.com
+```
+
+If a frontend is not served from the same host as the API, build it with `VITE_API_BASE_URL` set to the API address (the ERP back office reads this setting). Set `STRIPE_STOREFRONT_RETURN_BASE_URL` to the storefront checkout page so customers return to the right place after paying.
+
 ## Run locally
 
 ### Requirements
@@ -72,6 +100,38 @@ On a fresh database, create the first administrator with `POST /api/auth/registe
 ## Database changes
 
 The API applies pending SQL migrations at startup and records them in `platform.schema_migrations`. The initial schema is in `SupermarketErp.Api/Migrations/0001_initial.sql`. Add a new numbered file for each future schema change, such as `0002_add_product_barcode.sql`; do not edit a migration already applied to a shared database. Migration scripts run as a single SQL Server batch inside a transaction, so do not use `GO` separators. See [the migration guide](SupermarketErp.Api/Migrations/README.md).
+
+## Roles and permissions
+
+Every endpoint requires a valid bearer token unless it is listed as public below. Tokens carry the user's roles, and the API checks them on every request. The frontends hide screens a user cannot use, but that is only a convenience: the API is the security boundary.
+
+There are five staff roles and one customer role: `ADMIN`, `MANAGER`, `CASHIER`, `INVENTORY_MANAGER`, `ACCOUNTANT`, and `CUSTOMER`.
+
+| Area | Read | Change |
+|---|---|---|
+| Users and roles (`/api/auth/...`) | `ADMIN` | `ADMIN` |
+| Products, stock, prices, promotions | All staff roles | `ADMIN`, `MANAGER`, `INVENTORY_MANAGER` |
+| Suppliers and low-stock alerts | All staff roles | `ADMIN`, `MANAGER`, `INVENTORY_MANAGER` |
+| Purchase orders and receiving | `ADMIN`, `MANAGER`, `INVENTORY_MANAGER`, `ACCOUNTANT` | `ADMIN`, `MANAGER`, `INVENTORY_MANAGER` |
+| Point of sale (tills, sessions, tickets) | All staff roles | `ADMIN`, `MANAGER`, `CASHIER` |
+| Online orders (staff view and fulfillment) | `ADMIN`, `MANAGER`, `CASHIER` | `ADMIN`, `MANAGER`, `CASHIER` |
+| Finance (journals, invoices, payments, reports) | `ADMIN`, `MANAGER`, `ACCOUNTANT` | `ADMIN`, `MANAGER`, `ACCOUNTANT` |
+| Invoice status of each purchase order (`/api/finance/purchase-order-billing`) | `ADMIN`, `MANAGER`, `INVENTORY_MANAGER`, `ACCOUNTANT` | — |
+| Customer cart, orders, and Stripe checkout (`/api/store/...`) | `CUSTOMER` | `CUSTOMER` |
+
+Accountants can read purchase orders so they can match supplier invoices to goods receipts, but they cannot change them.
+
+**Matching supplier invoices to receipts.** The API refuses an invoice whose supplier does not exist, or whose purchase order is unknown, belongs to another supplier, is not received yet, or already has an invoice (a database index enforces the last rule too). A linked invoice clears exactly the value booked to "goods received not invoiced" at receipt; any difference goes to `PURCHASE_PRICE_VARIANCE`. An invoice without a purchase order (electricity, services) is booked to `PURCHASE_EXPENSES`. Both count in the profit-and-loss report.
+
+**Public endpoints** (no token):
+
+- `GET /api/auth/setup-status`, `POST /api/auth/register`, and `POST /api/auth/login` for staff. Registration only creates the first administrator on an empty database; after that, an `ADMIN` creates staff accounts.
+- `POST /api/store/auth/register` and `POST /api/store/auth/login` for customers.
+- `GET /api/store/products/...`, the customer product catalog.
+- `GET /uploads/products/{filename}`, product images.
+- `POST /api/store/stripe/webhook`, called by Stripe.
+- The phone scanner endpoints under `/api/pos/scanner-sessions/{sessionId}`. A scanner pairing is limited to one in-progress ticket and is lost when the API restarts.
+- `GET /health/live` and `GET /health/ready`.
 
 ## Architecture
 
@@ -200,7 +260,3 @@ From the repository root:
 ```powershell
 dotnet build backend-.net/SupermarketErp.Api/SupermarketErp.Api.csproj
 ```
-
-## Related project
-
-The staff web application is available at [ERP_frontend](https://github.com/Maher-Khemakhem/ERP_frontend).

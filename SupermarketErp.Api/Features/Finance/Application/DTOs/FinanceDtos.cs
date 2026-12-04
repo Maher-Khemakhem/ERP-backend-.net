@@ -44,8 +44,18 @@ public sealed record ProfitAndLossView(
     string OutputVat,
     string CostOfGoodsSold,
     string CashVariance,
+    string PurchasePriceVariance,
+    string PurchaseExpenses,
     string GrossProfit,
     string NetProfit);
+/// <summary>Where a purchase order stands in Finance: its invoice, the invoice status and what is still owed.</summary>
+public sealed record OrderBillingView(
+    Guid PurchaseOrderId,
+    Guid InvoiceId,
+    string InvoiceNumber,
+    string Status,
+    string Total,
+    string Outstanding);
 public sealed record InvoiceView(
     Guid Id,
     Guid SupplierId,

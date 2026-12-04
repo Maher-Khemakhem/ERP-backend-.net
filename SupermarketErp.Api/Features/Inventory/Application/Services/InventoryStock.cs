@@ -59,7 +59,10 @@ public sealed class InventoryStock(BusinessDbContext db) : IInventoryStock
         var unit = NormalizeUnit(receipt.UnitType);
         if (unit == "EACH" && receipt.Quantity != decimal.Truncate(receipt.Quantity))
             throw new DomainValidationException("EACH quantities must be whole numbers.");
-        var quantity = unit == "WEIGHT" ? decimal.Round(receipt.Quantity, 3, MidpointRounding.AwayFromZero) : receipt.Quantity;
+        // Weights are kept to the gram. Refuse finer values instead of rounding them: 0.0004 kg would become an empty lot.
+        if (unit == "WEIGHT" && decimal.Round(receipt.Quantity, 3) != receipt.Quantity)
+            throw new DomainValidationException("WEIGHT quantities support at most three decimal places.");
+        var quantity = receipt.Quantity;
 
         var product = await db.Products.SingleOrDefaultAsync(x => x.Id == receipt.ProductId, ct)
             ?? throw new DomainValidationException($"Product not found: {receipt.ProductId}");
