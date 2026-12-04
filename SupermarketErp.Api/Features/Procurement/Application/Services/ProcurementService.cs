@@ -72,8 +72,20 @@ public sealed class ProcurementService(
         return order.Id;
     }
 
+    /// <summary>Places the order; the e-mail to the supplier is sent in the background (<see cref="PurchaseOrderEmailHandler"/>).</summary>
     public Task PlaceOrder(Guid id, CancellationToken ct) =>
-        unitOfWork.InTransaction(async () => (await RequireOrder(id, ct)).Place(), ct);
+        unitOfWork.InTransaction(async () =>
+        {
+            var requestedAt = (await RequireOrder(id, ct)).Place(DateTimeOffset.UtcNow);
+            outbox.Publish(PurchaseOrderEmailHandler.EventName, new PurchaseOrderEmailRequestedEvent(id, requestedAt));
+        }, ct);
+
+    public Task ResendOrderToSupplier(Guid id, CancellationToken ct) =>
+        unitOfWork.InTransaction(async () =>
+        {
+            var requestedAt = (await RequireOrder(id, ct)).ResendToSupplier(DateTimeOffset.UtcNow);
+            outbox.Publish(PurchaseOrderEmailHandler.EventName, new PurchaseOrderEmailRequestedEvent(id, requestedAt));
+        }, ct);
 
     public Task CancelOrder(Guid id, CancellationToken ct) =>
         unitOfWork.InTransaction(async () => (await RequireOrder(id, ct)).Cancel(), ct);
@@ -113,7 +125,7 @@ public sealed class ProcurementService(
             order.Id, order.SupplierId, suppliers.GetValueOrDefault(order.SupplierId), order.Status,
             order.Lines.OrderBy(x => x.Id).Select(x => new OrderLineView(
                 x.Id, x.ProductId, Text(x.Quantity), x.UnitName, Text(x.UnitCost))).ToArray(),
-            Text(order.TotalCost), null, JavaInstantFormat.Format(order.PlacedAt), null)).ToArray();
+            Text(order.TotalCost), null, JavaInstantFormat.Format(order.PlacedAt), null, SupplierEmail(order))).ToArray();
     }
 
     // ---- low-stock alerts ------------------------------------------------------------------
@@ -144,6 +156,13 @@ public sealed class ProcurementService(
 
     private async Task<PurchaseOrderEntity> RequireOrder(Guid id, CancellationToken ct) =>
         await repository.FindOrder(id, ct) ?? throw new DomainValidationException($"Purchase order not found: {id}");
+
+    private static SupplierEmailView? SupplierEmail(PurchaseOrderEntity order) =>
+        order.SupplierEmailStatus is { } status
+            ? new SupplierEmailView(status, order.SupplierEmailTo,
+                status == SupplierEmailState.Sent ? JavaInstantFormat.Format(order.SupplierEmailedAt!.Value) : null,
+                order.SupplierEmailError)
+            : null;
 
     private static SupplierView Supplier(SupplierEntity x) => new(x.Id, x.Name, x.ContactEmail, x.ContactPhone, x.Address);
 

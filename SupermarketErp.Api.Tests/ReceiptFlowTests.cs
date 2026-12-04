@@ -134,7 +134,7 @@ public sealed class ReceiptFlowTests(ApiFixture fixture) : IClassFixture<ApiFixt
         Assert.Equal(0, await StockLevels(plain)); // the valid line must not leak stock
         Assert.Equal(0, await StockLevels(perishable));
         Assert.Equal(0, await fixture.ScalarAsync<int>(
-            "SELECT COUNT(*) FROM platform.dotnet_outbox WHERE payload LIKE @p", ("p", $"%{order}%")));
+            "SELECT COUNT(*) FROM platform.dotnet_outbox WHERE event_type = 'GoodsReceived' AND payload LIKE @p", ("p", $"%{order}%")));
     }
 
     [Fact]

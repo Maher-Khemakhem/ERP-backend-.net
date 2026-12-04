@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
 using SupermarketErp.Api.Infrastructure;
@@ -31,6 +33,8 @@ public sealed class ApiFixture : IAsyncLifetime
     public HttpClient Client { get; private set; } = null!;
     public ErpApi Api { get; private set; } = null!;
     public WebApplicationFactory<Program> Factory => _factory!;
+    /// <summary>Every e-mail the API "sent" during this fixture's tests.</summary>
+    public RecordingEmailSender Emails { get; } = new();
 
     public async Task InitializeAsync()
     {
@@ -60,7 +64,10 @@ public sealed class ApiFixture : IAsyncLifetime
         Override("APP_UPLOAD_DIR", _uploadDirectory);
         Override("ECOMMERCE_EXPIRY_SCAN_INTERVAL_MS", "300"); // let the expiry worker run quickly in tests
 
-        _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.UseEnvironment("Testing"));
+        // E-mail never leaves the test process: the recording sender replaces SMTP whatever the .env says.
+        _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseEnvironment("Testing")
+            .ConfigureTestServices(services => services.AddSingleton<IEmailSender>(Emails)));
         Client = _factory.CreateClient();
         Api = new ErpApi(this);
 

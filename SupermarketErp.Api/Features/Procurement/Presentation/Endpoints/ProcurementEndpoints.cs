@@ -37,6 +37,12 @@ public static class ProcurementEndpoints
             return Results.Ok(new { id });
         })
             .RequireAuthorization(Policies.InventoryWrite);
+        orders.MapPost("/{id:guid}/send-email", async (Guid id, IProcurementService service, CancellationToken ct) =>
+        {
+            await service.ResendOrderToSupplier(id, ct);
+            return Results.Ok(new { id });
+        })
+            .RequireAuthorization(Policies.InventoryWrite);
         orders.MapPost("/{id:guid}/cancel", async (Guid id, IProcurementService service, CancellationToken ct) =>
         {
             await service.CancelOrder(id, ct);

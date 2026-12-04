@@ -54,7 +54,7 @@ If a frontend is not served from the same host as the API, build it with `VITE_A
 - Docker Desktop
 - A SQL Server client such as SQL Server Management Studio or Azure Data Studio
 
-From the repository root, start the local SQL Server container:
+From the repository root, start the local SQL Server container and Mailpit (a local mail catcher):
 
 ```powershell
 $env:MSSQL_SA_PASSWORD = "Choose-a-strong-local-password-123!"
@@ -74,6 +74,8 @@ Copy-Item backend-.net/SupermarketErp.Api/.env.example backend-.net/SupermarketE
 ```
 
 Edit `.env` and set `JWT_SECRET` to at least 32 random characters. Set `DB_PASSWORD` to the same password used for the SQL Server container. The `.env` file is ignored by Git; do not commit secrets.
+
+The example `.env` sends e-mail to Mailpit (`SMTP_HOST=localhost`, `SMTP_PORT=1025`). Open [http://localhost:8025](http://localhost:8025) to see the messages the API sends, such as purchase orders e-mailed to suppliers. Nothing is delivered to real addresses. Leave `SMTP_HOST` empty to turn e-mail off; orders are still placed and show that the e-mail was not sent.
 
 Run the API from the repository root:
 

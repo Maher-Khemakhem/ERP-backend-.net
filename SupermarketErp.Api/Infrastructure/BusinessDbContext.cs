@@ -118,6 +118,11 @@ public sealed class BusinessDbContext(DbContextOptions<BusinessDbContext> option
         po.Property(x => x.SupplierId).HasColumnName("supplier_id");
         po.Property(x => x.Status).HasColumnName("status").HasMaxLength(30).IsUnicode(false);
         po.Property(x => x.PlacedAt).HasColumnName("placed_at");
+        po.Property(x => x.SupplierEmailRequestedAt).HasColumnName("supplier_email_requested_at");
+        po.Property(x => x.SupplierEmailedAt).HasColumnName("supplier_emailed_at");
+        po.Property(x => x.SupplierEmailTo).HasColumnName("supplier_email_to").HasMaxLength(255).IsUnicode(false);
+        po.Property(x => x.SupplierEmailError).HasColumnName("supplier_email_error").HasMaxLength(500).IsUnicode(false);
+        po.Ignore(x => x.SupplierEmailStatus);
         po.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.PurchaseOrderId).OnDelete(DeleteBehavior.Cascade);
         var pol = b.Entity<PurchaseOrderLineEntity>();
         pol.ToTable("purchase_order_line", "procurement").HasKey(x => x.Id);

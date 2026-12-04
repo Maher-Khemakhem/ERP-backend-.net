@@ -11,6 +11,8 @@ public interface IProcurementService
 
     Task<Guid> CreateOrder(CreateOrderRequest request, CancellationToken ct);
     Task PlaceOrder(Guid id, CancellationToken ct);
+    /// <summary>E-mails a placed order to its supplier again.</summary>
+    Task ResendOrderToSupplier(Guid id, CancellationToken ct);
     Task CancelOrder(Guid id, CancellationToken ct);
     Task ReceiveOrder(Guid id, ReceiveOrderRequest request, CancellationToken ct);
     Task<OrderView?> GetOrder(Guid id, CancellationToken ct);

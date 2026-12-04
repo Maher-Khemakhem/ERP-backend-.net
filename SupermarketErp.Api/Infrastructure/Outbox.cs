@@ -6,6 +6,7 @@ public sealed record SaleCompletedEvent(Guid TransactionId, Guid CashSessionId, 
     decimal NetAmount, decimal VatAmount, decimal GrossAmount, decimal CostOfGoodsSold);
 public sealed record CashSessionClosedEvent(Guid CashSessionId, decimal ExpectedCash, decimal CountedCash);
 public sealed record GoodsReceivedEvent(Guid PurchaseOrderId, Guid SupplierId, decimal TotalCost);
+public sealed record PurchaseOrderEmailRequestedEvent(Guid PurchaseOrderId, DateTimeOffset RequestedAt);
 
 /// <summary>
 /// Reacts to one type of outbox event. Each module registers the handlers for the events it cares about, so the

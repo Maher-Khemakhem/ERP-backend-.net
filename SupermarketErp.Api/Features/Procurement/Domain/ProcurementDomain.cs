@@ -8,6 +8,14 @@ public static class PurchaseOrderStatus
     public const string Cancelled = "CANCELLED";
 }
 
+/// <summary>Where the e-mail sending a placed purchase order to its supplier stands.</summary>
+public static class SupplierEmailState
+{
+    public const string Pending = "PENDING";
+    public const string Sent = "SENT";
+    public const string NotSent = "NOT_SENT";
+}
+
 public sealed class SupplierEntity
 {
     private SupplierEntity() { } // EF Core
@@ -51,6 +59,21 @@ public sealed class PurchaseOrderEntity
     public DateTimeOffset PlacedAt { get; private set; }
     public List<PurchaseOrderLineEntity> Lines { get; private set; } = [];
 
+    /// <summary>When the order was last asked to be e-mailed to the supplier (placing it, or a re-send). Null: never.</summary>
+    public DateTimeOffset? SupplierEmailRequestedAt { get; private set; }
+    /// <summary>When the last request was handed to the mail server.</summary>
+    public DateTimeOffset? SupplierEmailedAt { get; private set; }
+    public string? SupplierEmailTo { get; private set; }
+    /// <summary>Why the last request was not sent; null when it was sent or is still pending.</summary>
+    public string? SupplierEmailError { get; private set; }
+
+    /// <summary>Where the e-mail to the supplier stands, or null when it was never requested (draft orders).</summary>
+    public string? SupplierEmailStatus =>
+        SupplierEmailRequestedAt is null ? null
+        : SupplierEmailError is not null ? SupplierEmailState.NotSent
+        : SupplierEmailedAt >= SupplierEmailRequestedAt ? SupplierEmailState.Sent
+        : SupplierEmailState.Pending;
+
     /// <summary>Quantity × unit cost of every line, rounded to the millime (TND has three decimals). Finance books
     /// this amount at receipt and clears exactly the same amount when the supplier invoice arrives.</summary>
     public decimal TotalCost => decimal.Round(Lines.Sum(x => x.Quantity * x.UnitCost), 3, MidpointRounding.AwayFromZero);
@@ -65,12 +88,53 @@ public sealed class PurchaseOrderEntity
         Lines.Add(PurchaseOrderLineEntity.Create(Id, productId, quantity, unitType, unitCost));
     }
 
-    public void Place()
+    /// <summary>Places the order and asks for it to be e-mailed to the supplier; returns the request time.</summary>
+    public DateTimeOffset Place(DateTimeOffset now)
     {
         if (Status != PurchaseOrderStatus.Draft)
             throw new ConflictException($"Purchase order {Id}: expected DRAFT, current status {Status}");
         if (Lines.Count == 0) throw new ConflictException("Impossible d'envoyer une commande sans lignes");
         Status = PurchaseOrderStatus.Placed;
+        return RequestSupplierEmail(now);
+    }
+
+    /// <summary>Asks for the order to be e-mailed to the supplier again (e.g. after fixing the supplier's address).</summary>
+    public DateTimeOffset ResendToSupplier(DateTimeOffset now)
+    {
+        if (Status != PurchaseOrderStatus.Placed)
+            throw new ConflictException("Seule une commande passée (en attente de livraison) peut être renvoyée au fournisseur.");
+        if (SupplierEmailStatus == SupplierEmailState.Pending)
+            throw new ConflictException("L'envoi de cette commande au fournisseur est déjà en cours.");
+        return RequestSupplierEmail(now);
+    }
+
+    /// <summary>
+    /// True when the e-mail request made at <paramref name="requestedAt"/> still has to be sent: it is the latest
+    /// request and it has not been sent or refused yet. A retried or superseded event therefore sends nothing.
+    /// </summary>
+    public bool AwaitsSupplierEmail(DateTimeOffset requestedAt) =>
+        SupplierEmailRequestedAt == requestedAt && SupplierEmailStatus == SupplierEmailState.Pending;
+
+    public void RecordSupplierEmailSent(string to, DateTimeOffset at)
+    {
+        SupplierEmailedAt = at;
+        SupplierEmailTo = to;
+        SupplierEmailError = null;
+    }
+
+    public void RecordSupplierEmailNotSent(string? to, string reason)
+    {
+        SupplierEmailTo = to;
+        SupplierEmailError = reason.Length > 500 ? reason[..500] : reason;
+    }
+
+    private DateTimeOffset RequestSupplierEmail(DateTimeOffset now)
+    {
+        // Millisecond precision: the time travels through the outbox as JSON and must compare equal afterwards.
+        var requestedAt = new DateTimeOffset(now.UtcTicks - now.UtcTicks % TimeSpan.TicksPerMillisecond, TimeSpan.Zero);
+        SupplierEmailRequestedAt = requestedAt;
+        SupplierEmailError = null;
+        return requestedAt;
     }
 
     public void Cancel()
