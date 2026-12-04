@@ -188,6 +188,27 @@ public sealed class SupplierInvoiceEntity
     public static decimal Money(decimal value) => decimal.Round(value, 3, MidpointRounding.AwayFromZero);
 }
 
+/// <summary>
+/// How a supplier is paid. A transfer and a cheque leave the bank account; cash is handed over from the store's
+/// cash on hand.
+/// </summary>
+public static class SupplierPaymentMethods
+{
+    public const string Bank = "BANK";
+    public const string Check = "CHECK";
+    public const string Cash = "CASH";
+
+    /// <summary>The method in its stored form (BANK, CHECK or CASH), or null when it is not one of them.
+    /// BANK_TRANSFER and TRANSFER are accepted for BANK, which earlier clients sent.</summary>
+    public static string? Normalize(string? method) => method?.Trim().ToUpperInvariant() switch
+    {
+        Bank or "BANK_TRANSFER" or "TRANSFER" => Bank,
+        Check or "CHEQUE" => Check,
+        Cash => Cash,
+        _ => null
+    };
+}
+
 public sealed class SupplierPaymentEntity
 {
     private SupplierPaymentEntity() { } // EF Core
@@ -199,20 +220,24 @@ public sealed class SupplierPaymentEntity
     public string PaymentMethod { get; private set; } = "";
     public DateOnly PaidDate { get; private set; }
 
-    public bool IsCash => PaymentMethod == "CASH";
+    public bool IsCash => PaymentMethod == SupplierPaymentMethods.Cash;
 
-    /// <summary>A payment needs a reference (its idempotency key), a positive amount and a method.</summary>
+    /// <summary>A payment needs a reference (its idempotency key), a positive amount and a known method.</summary>
     public static void ValidateRequest(string? reference, decimal amount, string? method)
     {
         if (string.IsNullOrWhiteSpace(reference) || amount <= 0 || string.IsNullOrWhiteSpace(method))
             throw new DomainValidationException("Payment reference, positive amount and payment method are required.");
+        if (SupplierPaymentMethods.Normalize(method) is null)
+            throw new DomainValidationException("Payment method must be BANK (transfer), CHECK or CASH.");
     }
 
     public static SupplierPaymentEntity Create(string reference, Guid invoiceId, decimal amount, string method, DateOnly paidDate) =>
         new()
         {
             Id = Guid.NewGuid(), PaymentReference = reference.Trim(), InvoiceId = invoiceId, Amount = amount,
-            PaymentMethod = method.Trim().ToUpperInvariant(), PaidDate = paidDate
+            PaymentMethod = SupplierPaymentMethods.Normalize(method)
+                ?? throw new DomainValidationException("Payment method must be BANK (transfer), CHECK or CASH."),
+            PaidDate = paidDate
         };
 
     /// <summary>Paying a supplier reduces what we owe, and takes the money from the drawer (cash) or the bank.</summary>

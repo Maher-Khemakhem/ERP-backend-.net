@@ -187,6 +187,28 @@ public sealed class FinanceAccountingTests(ApiFixture fixture) : IClassFixture<A
     }
 
     [Fact]
+    public async Task A_cheque_is_paid_from_the_bank_and_cash_from_the_drawer()
+    {
+        var invoice = await CreateInvoice(await Api.CreateSupplier(), "INV-" + Guid.NewGuid().ToString("N")[..8], 30m, 0m);
+        var id = invoice.GetProperty("id").GetGuid();
+        var cheque = "CHQ-" + Guid.NewGuid().ToString("N")[..8];
+        var cash = "ESP-" + Guid.NewGuid().ToString("N")[..8];
+
+        await Pay(id, cheque, 10m, "CHECK");
+        await Pay(id, cash, 20m, "CASH");
+
+        var chequeJournal = ErpApi.Accounts(await Api.WaitForJournal($"supplier-payment:{cheque}"));
+        Assert.Equal(10m, chequeJournal["ACCOUNTS_PAYABLE"].Debit);
+        Assert.Equal(10m, chequeJournal["BANK"].Credit);
+        Assert.False(chequeJournal.ContainsKey("CASH_ON_HAND"));
+
+        var cashJournal = ErpApi.Accounts(await Api.WaitForJournal($"supplier-payment:{cash}"));
+        Assert.Equal(20m, cashJournal["ACCOUNTS_PAYABLE"].Debit);
+        Assert.Equal(20m, cashJournal["CASH_ON_HAND"].Credit);
+        Assert.False(cashJournal.ContainsKey("BANK"));
+    }
+
+    [Fact]
     public async Task A_payment_cannot_exceed_the_balance_and_must_be_complete()
     {
         var invoice = await CreateInvoice(await Api.CreateSupplier(), "INV-" + Guid.NewGuid().ToString("N")[..8], 100m, 0m);
@@ -197,6 +219,7 @@ public sealed class FinanceAccountingTests(ApiFixture fixture) : IClassFixture<A
         Assert.Equal(HttpStatusCode.BadRequest, (await TryPay(id, " ", 10m, "CASH")).Status);
         Assert.Equal(HttpStatusCode.BadRequest, (await TryPay(id, reference, 0m, "CASH")).Status);
         Assert.Equal(HttpStatusCode.BadRequest, (await TryPay(id, reference, 10m, " ")).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await TryPay(id, reference, 10m, "CARD")).Status); // not a supplier payment method
         Assert.Equal(HttpStatusCode.BadRequest, (await TryPay(Guid.NewGuid(), reference, 10m, "CASH")).Status); // unknown invoice
         Assert.Equal("OPEN", (await InvoiceById(id)).GetProperty("status").GetString());
         Assert.Equal(0, await fixture.ScalarAsync<int>("SELECT COUNT(*) FROM finance.supplier_payment WHERE invoice_id = @i", ("i", id)));
