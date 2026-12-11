@@ -33,6 +33,9 @@ public sealed class FinanceRepository(BusinessDbContext db) : IFinanceRepository
     public Task<bool> OrderHasInvoice(Guid purchaseOrderId, CancellationToken ct) =>
         db.SupplierInvoices.AnyAsync(x => x.PurchaseOrderId == purchaseOrderId && x.Status != InvoiceStatus.Cancelled, ct);
 
+    public Task<bool> InvoiceNumberExists(string invoiceNumber, CancellationToken ct) =>
+        db.SupplierInvoices.AnyAsync(x => x.InvoiceNumber == invoiceNumber, ct);
+
     public async Task<IReadOnlyList<SupplierInvoiceEntity>> ListOrderInvoices(CancellationToken ct) =>
         await db.SupplierInvoices.AsNoTracking()
             .Where(x => x.PurchaseOrderId != null && x.Status != InvoiceStatus.Cancelled).ToListAsync(ct);

@@ -20,7 +20,7 @@ public sealed class PricingRepository(BusinessDbContext db) : IPricingRepository
                         x.Active &&
                         x.ValidFrom <= at &&
                         x.ValidUntil >= at)
-            .OrderBy(x => x.ValidFrom)
+            .OrderBy(x => x.ValidFrom).ThenBy(x => x.Id)
             .Select(x => (decimal?)x.DiscountPercent)
             .FirstOrDefaultAsync(ct);
 

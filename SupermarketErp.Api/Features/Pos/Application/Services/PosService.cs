@@ -50,6 +50,7 @@ public sealed class PosService(
                 throw new ConflictException("Till already has an open cash session.");
             repository.Add(session);
             till.MarkOpen();
+            outbox.Publish("CashSessionOpened", new CashSessionOpenedEvent(session.Id, till.Id, session.OpeningFloat));
             return session.Id;
         }, ct);
     }
@@ -110,6 +111,8 @@ public sealed class PosService(
         unitOfWork.InTransaction(async () =>
         {
             var ticket = await repository.FindTicket(transactionId, ct) ?? throw TicketNotFound(transactionId);
+            ticket.RequireInProgress();
+            await RequireOpenSession(ticket.CashSessionId, ct);
             var removed = ticket.RemoveLine(lineId);
             if (removed is null) return false;
             repository.Remove(removed);

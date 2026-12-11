@@ -20,6 +20,11 @@ public sealed class ProductImageController(IProductImageStorage storage) : Contr
     public async Task<IActionResult> Get(string filename, CancellationToken ct)
     {
         var file = await storage.Read(filename, ct);
-        return file is null ? NotFound() : File(file.Value.Content, file.Value.ContentType);
+        if (file is null) return NotFound();
+        // Uploads are served from the application's origin: forbid content sniffing, scripts and plugins in them.
+        Response.Headers.XContentTypeOptions = "nosniff";
+        Response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
+        Response.Headers.CacheControl = "public, max-age=2592000";
+        return File(file.Value.Content, file.Value.ContentType);
     }
 }

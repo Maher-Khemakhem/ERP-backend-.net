@@ -10,8 +10,31 @@ public sealed class ProductController(IProductService service) : ControllerBase
 {
     [HttpGet]
     [Authorize(Policy = Policies.StaffRead)]
-    public async Task<ActionResult<IReadOnlyList<ProductView>>> List(CancellationToken ct) =>
-        Ok(await service.List(ct));
+    public async Task<IActionResult> List(
+        [FromQuery] int? page,
+        [FromQuery] int? size,
+        [FromQuery] string? q,
+        [FromQuery] Guid? familyId,
+        CancellationToken ct)
+    {
+        // Catalog sorted by name; q searches name, SKU and family. Counts: all, perishable, weight.
+        var paging = PageParams.Of(page, size);
+        var needle = TextSearch.Needle(q);
+        var all = (await service.List(ct))
+            .OrderBy(p => TextSearch.SortKey(p.Name), StringComparer.Ordinal)
+            .ThenBy(p => TextSearch.SortKey(p.Sku), StringComparer.Ordinal)
+            .ToArray();
+        var rows = all
+            .Where(p => familyId is null || p.FamilyId == familyId)
+            .Where(p => TextSearch.Matches(needle, p.Name, p.Sku, p.FamilyName))
+            .ToArray();
+        return Ok(Paging.Respond(rows, paging, () => new Dictionary<string, long>
+        {
+            ["all"] = all.Length,
+            ["perishable"] = all.LongCount(p => p.Perishable),
+            ["weight"] = all.LongCount(p => p.UnitType == "WEIGHT"),
+        }));
+    }
 
     [HttpGet("{productId:guid}")]
     [Authorize(Policy = Policies.StaffRead)]
@@ -31,6 +54,6 @@ public sealed class ProductController(IProductService service) : ControllerBase
     [HttpDelete("{productId:guid}")]
     [Authorize(Policy = Policies.InventoryWrite)]
     public async Task<IActionResult> Delete(Guid productId, CancellationToken ct) =>
-        // A product that stock or orders still refer to is refused as a conflict by the API error middleware.
+        // A product that ever had stock is refused as a conflict (409): its lots and sales would be orphaned.
         await service.Delete(productId, ct) ? NoContent() : NotFound();
 }

@@ -42,9 +42,11 @@ public sealed class InventoryStock(BusinessDbContext db) : IInventoryStock
     {
         if (productIds.Count == 0) return new Dictionary<Guid, decimal>();
         var ids = productIds.ToArray();
+        var today = Today();
         return await (from s in db.StockLevels.AsNoTracking()
                       join e in db.LotEntries.AsNoTracking() on s.Id equals e.StockLevelId
-                      where ids.Contains(s.ProductId)
+                      join l in db.Lots.AsNoTracking() on e.LotId equals l.Id
+                      where ids.Contains(s.ProductId) && (l.ExpiryDate == null || l.ExpiryDate >= today)
                       group e by s.ProductId into g
                       select new { ProductId = g.Key, Available = g.Sum(x => (x.OnHandValue ?? 0) - (x.ReservedValue ?? 0)) })
             .ToDictionaryAsync(x => x.ProductId, x => x.Available, ct);
@@ -104,7 +106,7 @@ public sealed class InventoryStock(BusinessDbContext db) : IInventoryStock
     {
         var stock = await LockStock(productId, ct)
             ?? throw new ConflictException($"No stock found for product: {productId}");
-        var lots = await FefoLots(stock.Id, UnitCode(NormalizeUnit(unitType)), ct);
+        var lots = await FefoLots(stock.Id, UnitCode(NormalizeUnit(unitType)), ct, sellableOn: Today());
 
         var available = lots.Sum(x => x.Available);
         if (available < quantity)
@@ -129,10 +131,42 @@ public sealed class InventoryStock(BusinessDbContext db) : IInventoryStock
         return cost;
     }
 
+    public async Task<decimal> WriteOff(Guid productId, Guid lotId, decimal quantity, string unitType, string? reason, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 200)
+            throw new DomainValidationException("A write-off reason of at most 200 characters is required.");
+        if (quantity <= 0) throw new DomainValidationException("Write-off quantity must be positive.");
+        var unit = NormalizeUnit(unitType);
+        if (unit == "EACH" && quantity != decimal.Truncate(quantity))
+            throw new DomainValidationException("EACH quantities must be whole numbers.");
+        if (unit == "WEIGHT" && decimal.Round(quantity, 3) != quantity)
+            throw new DomainValidationException("WEIGHT quantities support at most three decimal places.");
+
+        var product = await db.Products.AsNoTracking().SingleOrDefaultAsync(x => x.Id == productId, ct)
+            ?? throw new DomainValidationException($"Product not found: {productId}");
+        if (!product.UnitType.Equals(unit, StringComparison.Ordinal))
+            throw new DomainValidationException("Requested unit type does not match the product.");
+
+        var stock = await LockStock(productId, ct)
+            ?? throw new DomainValidationException($"No stock found for product: {productId}");
+        var lot = (await FefoLots(stock.Id, UnitCode(unit), ct)).SingleOrDefault(x => x.Entry.LotId == lotId)
+            ?? throw new DomainValidationException($"Lot not found: {lotId}");
+        if (lot.Available < quantity)
+            throw new ConflictException($"Not enough unreserved quantity in lot {lotId} to write off {quantity}.");
+
+        lot.Entry.OnHandValue = lot.OnHand - quantity;
+        stock.Version++;
+        var cost = Money(quantity * lot.UnitCost);
+        await OutboxWriter.Write(db, "StockWrittenOff",
+            new StockWrittenOffEvent(Guid.NewGuid(), productId, lotId, quantity, unit, reason.Trim(), cost), ct);
+        await RaiseLowStockIfNeeded(stock.Id, productId, ct);
+        return cost;
+    }
+
     public async Task Reserve(Guid productId, decimal quantity, string unitType, CancellationToken ct)
     {
         var stock = await RequireStock(productId, ct);
-        var lots = await FefoLots(stock.Id, UnitCode(NormalizeUnit(unitType)), ct);
+        var lots = await FefoLots(stock.Id, UnitCode(NormalizeUnit(unitType)), ct, sellableOn: Today());
         if (lots.Sum(x => x.Available) < quantity)
             throw new ConflictException($"Insufficient available stock for product {productId}.");
 
@@ -213,14 +247,20 @@ public sealed class InventoryStock(BusinessDbContext db) : IInventoryStock
         public decimal Available => OnHand - Reserved;
     }
 
-    /// <summary>Tracked lot entries of one unit type, first-expired-first-out (no expiry last, then oldest received).</summary>
-    private async Task<List<Lot>> FefoLots(Guid stockLevelId, short unitCode, CancellationToken ct) =>
+    /// <summary>
+    /// Tracked lot entries of one unit type, first-expired-first-out (no expiry last, then oldest received). With
+    /// <paramref name="sellableOn"/>, lots that expired before that day are left out: they cannot be sold or reserved.
+    /// </summary>
+    private async Task<List<Lot>> FefoLots(Guid stockLevelId, short unitCode, CancellationToken ct, DateOnly? sellableOn = null) =>
         await (from entry in db.LotEntries
                join lot in db.Lots on entry.LotId equals lot.Id
                where entry.StockLevelId == stockLevelId && entry.OnHandUnitType == unitCode
+                     && (sellableOn == null || lot.ExpiryDate == null || lot.ExpiryDate >= sellableOn)
                orderby lot.ExpiryDate == null, lot.ExpiryDate, lot.ReceivedDate, lot.Id
                select new Lot(entry, entry.OnHandValue ?? 0m, entry.ReservedValue ?? 0m, lot.UnitCost))
             .ToListAsync(ct);
+
+    private static DateOnly Today() => DateOnly.FromDateTime(DateTime.Today);
 
     /// <summary>
     /// Flushes first: EF queries do not see unsaved changes, so without this the totals would describe the stock
@@ -229,8 +269,12 @@ public sealed class InventoryStock(BusinessDbContext db) : IInventoryStock
     private async Task RaiseLowStockIfNeeded(Guid stockLevelId, Guid productId, CancellationToken ct)
     {
         await db.SaveChangesAsync(ct);
-        var available = await db.LotEntries.Where(x => x.StockLevelId == stockLevelId)
-            .Select(x => (x.OnHandValue ?? 0m) - (x.ReservedValue ?? 0m)).SumAsync(ct);
+        // Expired lots do not count: they cannot be sold, so they must not hide that the product is running low.
+        var today = Today();
+        var available = await (from e in db.LotEntries
+                               join l in db.Lots on e.LotId equals l.Id
+                               where e.StockLevelId == stockLevelId && (l.ExpiryDate == null || l.ExpiryDate >= today)
+                               select (e.OnHandValue ?? 0m) - (e.ReservedValue ?? 0m)).SumAsync(ct);
         var reorderPoint = await db.Products.AsNoTracking().Where(x => x.Id == productId)
             .Select(x => x.ReorderPoint ?? 0).SingleAsync(ct);
         if (available <= reorderPoint)

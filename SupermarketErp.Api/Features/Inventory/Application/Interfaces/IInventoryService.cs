@@ -7,4 +7,5 @@ public interface IInventoryService
     Task<IReadOnlyList<StockSummaryView>> ListStock(CancellationToken ct);
     Task<StockLevelView?> GetStock(Guid productId, CancellationToken ct);
     Task ReceiveStock(ReceiveStockRequest request, CancellationToken ct);
+    Task<decimal> WriteOff(WriteOffRequest request, CancellationToken ct);
 }

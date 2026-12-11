@@ -1,9 +1,10 @@
 using System.Globalization;
+using SupermarketErp.Api.Features.Inventory;
 using SupermarketErp.Api.Infrastructure;
 
 namespace SupermarketErp.Api.Features.Pricing;
 
-public sealed class PricingManagementService(IPricingRepository repository)
+public sealed class PricingManagementService(IPricingRepository repository, IInventoryStock inventory)
     : IPricingManagementService
 {
     public async Task<IReadOnlyList<PriceView>> ListPrices(CancellationToken ct) =>
@@ -17,15 +18,23 @@ public sealed class PricingManagementService(IPricingRepository repository)
         return price is null ? null : ToPrice(price.ProductId, price.UnitPrice ?? 0);
     }
 
-    public Task SetPrice(SetPriceRequest request, CancellationToken ct)
+    public async Task SetPrice(SetPriceRequest request, CancellationToken ct)
     {
         if (request.ProductId == Guid.Empty)
             throw new DomainValidationException("Product ID is required.");
         if (request.UnitPrice <= 0)
             throw new DomainValidationException("Unit price must be positive.");
+        await RequireProduct(request.ProductId, ct);
 
         var amount = decimal.Round(request.UnitPrice, 3, MidpointRounding.AwayFromZero);
-        return repository.UpsertPrice(request.ProductId, amount, ct);
+        await repository.UpsertPrice(request.ProductId, amount, ct);
+    }
+
+    /// <summary>Prices and promotions are only for products in the catalog.</summary>
+    private async Task RequireProduct(Guid productId, CancellationToken ct)
+    {
+        if (await inventory.FindProduct(productId, ct) is null)
+            throw new DomainValidationException($"Product not found: {productId}");
     }
 
     public Task<bool> DeletePrice(Guid productId, CancellationToken ct) =>
@@ -44,7 +53,7 @@ public sealed class PricingManagementService(IPricingRepository repository)
             x.Active))
         .ToList();
 
-    public Task<Guid> CreatePromotion(CreatePromotionRequest request, CancellationToken ct)
+    public async Task<Guid> CreatePromotion(CreatePromotionRequest request, CancellationToken ct)
     {
         if (request.ProductId == Guid.Empty)
             throw new DomainValidationException("Product ID is required.");
@@ -52,8 +61,9 @@ public sealed class PricingManagementService(IPricingRepository repository)
             throw new DomainValidationException("Discount must be between 0 and 100 percent.");
         if (request.ValidUntil <= request.ValidFrom)
             throw new DomainValidationException("Promotion end must be after its start.");
+        await RequireProduct(request.ProductId, ct);
 
-        return repository.AddPromotion(new PromotionEntity
+        return await repository.AddPromotion(new PromotionEntity
         {
             Id = Guid.NewGuid(),
             ProductId = request.ProductId,

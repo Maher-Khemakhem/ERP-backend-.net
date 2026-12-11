@@ -6,6 +6,7 @@ public sealed class AuthDbContext(DbContextOptions<AuthDbContext> options) : DbC
 {
     internal DbSet<AuthUser> Users => Set<AuthUser>();
     internal DbSet<AuthUserRole> UserRoles => Set<AuthUserRole>();
+    internal DbSet<AuthRefreshToken> RefreshTokens => Set<AuthRefreshToken>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -30,5 +31,19 @@ public sealed class AuthDbContext(DbContextOptions<AuthDbContext> options) : DbC
             .WithMany(x => x.Roles)
             .HasForeignKey(x => x.UserId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        var refresh = modelBuilder.Entity<AuthRefreshToken>();
+        refresh.ToTable("auth_refresh_token", "dbo");
+        refresh.HasKey(x => x.Id);
+        refresh.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+        refresh.Property(x => x.UserId).HasColumnName("user_id").IsRequired();
+        refresh.Property(x => x.FamilyId).HasColumnName("family_id").IsRequired();
+        refresh.Property(x => x.TokenHash).HasColumnName("token_hash")
+            .HasMaxLength(64).IsFixedLength().IsUnicode(false).IsRequired();
+        refresh.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
+        refresh.Property(x => x.ExpiresAt).HasColumnName("expires_at").IsRequired();
+        refresh.Property(x => x.RevokedAt).HasColumnName("revoked_at");
+        refresh.Property(x => x.ReplacedById).HasColumnName("replaced_by_id");
+        refresh.HasIndex(x => x.TokenHash).IsUnique();
     }
 }

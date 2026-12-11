@@ -12,8 +12,18 @@ public sealed class PosController(
 {
     [HttpGet("tills")]
     [Authorize(Policy = Policies.StaffRead)]
-    public async Task<ActionResult<IReadOnlyList<TillView>>> ListTills(CancellationToken ct) =>
-        Ok(await service.ListTills(ct));
+    public async Task<IActionResult> ListTills(
+        [FromQuery] int? page,
+        [FromQuery] int? size,
+        CancellationToken ct)
+    {
+        var paging = PageParams.Of(page, size);
+        var rows = (await service.ListTills(ct))
+            .OrderBy(till => TextSearch.SortKey(till.TillNumber), StringComparer.Ordinal)
+            .ThenBy(till => till.Id.ToString(), StringComparer.Ordinal)
+            .ToArray();
+        return Ok(Paging.Respond(rows, paging));
+    }
 
     [HttpGet("tills/{id:guid}")]
     [Authorize(Policy = Policies.StaffRead)]
@@ -65,9 +75,31 @@ public sealed class PosController(
 
     [HttpGet("transactions")]
     [Authorize(Policy = Policies.StaffRead)]
-    public async Task<ActionResult<IReadOnlyList<TransactionView>>> ListTransactions(
-        CancellationToken ct) =>
-        Ok(await service.ListTransactions(ct));
+    public async Task<IActionResult> ListTransactions(
+        [FromQuery] int? page,
+        [FromQuery] int? size,
+        [FromQuery] string? status,
+        CancellationToken ct)
+    {
+        // Tickets, the latest started first. status is IN_PROGRESS, COMPLETED or VOIDED.
+        // Counts: all, inProgress, completed, voided.
+        var paging = PageParams.Of(page, size);
+        var statusFilter = TextSearch.Filter("status", status, TicketStatuses);
+        var all = (await service.ListTransactions(ct))
+            .OrderByDescending(t => t.StartedAt, StringComparer.Ordinal)
+            .ThenBy(t => t.Id.ToString(), StringComparer.Ordinal)
+            .ToArray();
+        var rows = all.Where(t => statusFilter is null || t.Status == statusFilter).ToArray();
+        return Ok(Paging.Respond(rows, paging, () => new Dictionary<string, long>
+        {
+            ["all"] = all.Length,
+            ["inProgress"] = all.LongCount(t => t.Status == "IN_PROGRESS"),
+            ["completed"] = all.LongCount(t => t.Status == "COMPLETED"),
+            ["voided"] = all.LongCount(t => t.Status == "VOIDED"),
+        }));
+    }
+
+    private static readonly IReadOnlySet<string> TicketStatuses = new HashSet<string> { "IN_PROGRESS", "COMPLETED", "VOIDED" };
 
     [HttpPost("transactions/start")]
     [Authorize(Roles = Roles.Admin + "," + Roles.Manager + "," + Roles.Cashier)]

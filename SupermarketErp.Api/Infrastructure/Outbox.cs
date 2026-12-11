@@ -4,7 +4,10 @@ namespace SupermarketErp.Api.Infrastructure;
 
 public sealed record SaleCompletedEvent(Guid TransactionId, Guid CashSessionId, string PaymentMethod,
     decimal NetAmount, decimal VatAmount, decimal GrossAmount, decimal CostOfGoodsSold);
+public sealed record CashSessionOpenedEvent(Guid CashSessionId, Guid TillId, decimal OpeningFloat);
 public sealed record CashSessionClosedEvent(Guid CashSessionId, decimal ExpectedCash, decimal CountedCash);
+/// <summary>Goods taken out of a lot without a sale (expired, damaged, lost); <c>Cost</c> is their purchase cost.</summary>
+public sealed record StockWrittenOffEvent(Guid WriteOffId, Guid ProductId, Guid LotId, decimal Quantity, string UnitType, string Reason, decimal Cost);
 public sealed record GoodsReceivedEvent(Guid PurchaseOrderId, Guid SupplierId, decimal TotalCost);
 public sealed record PurchaseOrderEmailRequestedEvent(Guid PurchaseOrderId, DateTimeOffset RequestedAt);
 

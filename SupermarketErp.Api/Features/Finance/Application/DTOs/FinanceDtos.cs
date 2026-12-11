@@ -36,7 +36,9 @@ public sealed record JournalView(
     string Description,
     Guid? ReferenceId,
     string PostedAt,
-    IReadOnlyList<JournalLineView> Lines);
+    IReadOnlyList<JournalLineView> Lines,
+    // The supplier of the invoice or purchase order the entry refers to, when there is one.
+    string? SupplierName = null);
 public sealed record ProfitAndLossView(
     string From,
     string To,

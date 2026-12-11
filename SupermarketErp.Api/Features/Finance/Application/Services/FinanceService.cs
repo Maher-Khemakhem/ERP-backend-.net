@@ -82,6 +82,8 @@ public sealed class FinanceService(
         {
             if (invoice.PurchaseOrderId is { } linked && await repository.OrderHasInvoice(linked, ct))
                 throw new ConflictException("This purchase order has already been invoiced.");
+            if (await repository.InvoiceNumberExists(invoice.InvoiceNumber, ct))
+                throw new ConflictException($"Invoice number already exists: {invoice.InvoiceNumber}");
             repository.Add(invoice);
             await Post($"supplier-invoice:{invoice.Id}", $"Supplier invoice {invoice.InvoiceNumber}", invoice.Id,
                 invoice.PostingLines(receipt), ct);

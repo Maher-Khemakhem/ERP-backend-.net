@@ -181,6 +181,7 @@ public sealed class PosTransactionEntity
     public void RequireCanComplete()
     {
         if (!IsInProgress) throw new ConflictException("Only in-progress tickets can be completed.");
+        if (Lines.Count == 0) throw new ConflictException("Cannot complete an empty ticket.");
     }
 
     /// <summary>Cash must cover the total; a card payment must match it exactly. No amount means no check.</summary>
@@ -232,6 +233,9 @@ public sealed class TransactionLineEntity
         if (value <= 0) throw new DomainValidationException("Quantity must be positive.");
         if (unit is not ("EACH" or "WEIGHT")) throw new DomainValidationException("Unit type must be EACH or WEIGHT.");
         if (unit == "EACH" && value != decimal.Truncate(value)) throw new DomainValidationException("EACH quantity must be a whole number.");
-        return (unit == "WEIGHT" ? decimal.Round(value, 3, MidpointRounding.AwayFromZero) : value, unit);
+        // A scale reading is rounded to the gram; one that rounds to nothing is refused rather than sold for free.
+        var quantity = unit == "WEIGHT" ? decimal.Round(value, 3, MidpointRounding.AwayFromZero) : value;
+        if (quantity == 0) throw new DomainValidationException("Quantity must be at least one gram.");
+        return (quantity, unit);
     }
 }

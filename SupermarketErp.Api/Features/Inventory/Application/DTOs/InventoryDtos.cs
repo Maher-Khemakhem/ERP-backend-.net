@@ -10,6 +10,8 @@ public sealed record ReceiveStockRequest(
     string? SupplierReference,
     decimal? UnitCost);
 public sealed record ReceiveStockResponse(string Status);
+public sealed record WriteOffRequest(Guid ProductId, Guid LotId, decimal QuantityValue, string UnitType, string? Reason);
+public sealed record WriteOffResponse(string Status, string Cost);
 public sealed record LotView(
     string Id,
     string LotNumber,

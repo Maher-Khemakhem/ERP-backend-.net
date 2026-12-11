@@ -57,7 +57,7 @@ public sealed class PricingService(
         var now = DateTimeOffset.UtcNow;
         var promotions = await db.Promotions.AsNoTracking()
             .Where(x => ids.Contains(x.ProductId) && x.Active && x.ValidFrom <= now && x.ValidUntil >= now)
-            .OrderBy(x => x.ValidFrom).ToListAsync(ct);
+            .OrderBy(x => x.ValidFrom).ThenBy(x => x.Id).ToListAsync(ct);
 
         return prices.ToDictionary(
             x => x.Key,

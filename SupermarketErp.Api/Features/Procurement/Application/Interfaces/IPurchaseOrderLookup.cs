@@ -16,6 +16,10 @@ public interface IPurchaseOrderLookup
 {
     Task<bool> SupplierExists(Guid supplierId, CancellationToken ct);
 
+    /// <summary>Supplier names by supplier id, for showing and searching supplier names next to invoices and journals.</summary>
+    Task<IReadOnlyDictionary<Guid, string>> SupplierNames(CancellationToken ct);
+    /// <summary>The supplier of every purchase order, by order id.</summary>
+    Task<IReadOnlyDictionary<Guid, Guid>> OrderSuppliers(CancellationToken ct);
     /// <summary>The order, or null when it does not exist.</summary>
     Task<PurchaseOrderInfo?> FindOrder(Guid orderId, CancellationToken ct);
 }

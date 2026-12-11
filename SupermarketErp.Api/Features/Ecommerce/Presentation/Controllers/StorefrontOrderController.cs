@@ -48,8 +48,37 @@ public sealed class StorefrontOrderController(IStorefrontOrderService service) :
         Ok(await service.ConfirmDemoPayment(CustomerId(), orderId, ct));
 
     [HttpGet("orders")]
-    public async Task<ActionResult<IReadOnlyList<OnlineOrderView>>> ListOrders(CancellationToken ct) =>
-        Ok(await service.ListCustomerOrders(CustomerId(), ct));
+    public async Task<IActionResult> ListOrders(
+        [FromQuery] string? status,
+        [FromQuery] int? page,
+        [FromQuery] int? size,
+        CancellationToken ct)
+    {
+        // Newest first. status is ACTIVE (awaiting payment, confirmed, preparing or ready) or DONE (every other
+        // status). Counts: all, active, done, ready.
+        var paging = PageParams.Of(page, size);
+        var statusFilter = TextSearch.Filter("status", status, CustomerOrderFilters);
+        var all = (await service.ListCustomerOrders(CustomerId(), ct))
+            .OrderByDescending(o => o.CreatedAt, StringComparer.Ordinal)
+            .ThenBy(o => o.Id.ToString(), StringComparer.Ordinal)
+            .ToArray();
+        var rows = all
+            .Where(o => statusFilter is null || CustomerActive.Contains(o.Status) == (statusFilter == "ACTIVE"))
+            .ToArray();
+        return Ok(Paging.Respond(rows, paging, () =>
+        {
+            long active = all.LongCount(o => CustomerActive.Contains(o.Status));
+            return new Dictionary<string, long>
+            {
+                ["all"] = all.Length, ["active"] = active, ["done"] = all.Length - active,
+                ["ready"] = all.LongCount(o => o.Status == "READY"),
+            };
+        }));
+    }
+
+    private static readonly IReadOnlySet<string> CustomerActive =
+        new HashSet<string> { "PENDING_PAYMENT", "CONFIRMED", "PREPARING", "READY" };
+    private static readonly IReadOnlySet<string> CustomerOrderFilters = new HashSet<string> { "ACTIVE", "DONE" };
 
     [HttpGet("orders/{orderId:guid}")]
     public async Task<ActionResult<OnlineOrderView>> GetOrder(

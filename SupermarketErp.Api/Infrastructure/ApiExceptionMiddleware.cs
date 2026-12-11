@@ -21,6 +21,10 @@ public sealed class ApiExceptionMiddleware(
         {
             await WriteError(context, StatusCodes.Status401Unauthorized, ex.Message);
         }
+        catch (InvalidRefreshTokenException ex)
+        {
+            await WriteError(context, StatusCodes.Status401Unauthorized, ex.Message);
+        }
         catch (LoginRateLimitExceededException ex)
         {
             context.Response.Headers.RetryAfter = ex.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -37,6 +41,12 @@ public sealed class ApiExceptionMiddleware(
         catch (ConflictException ex)
         {
             await WriteError(context, StatusCodes.Status409Conflict, ex.Message);
+        }
+        catch (BadHttpRequestException ex)
+        {
+            // Unreadable JSON or a missing body on a minimal-API endpoint: the client's mistake, not a server failure.
+            await WriteError(context, ex.StatusCode is >= 400 and < 500 ? ex.StatusCode : StatusCodes.Status400BadRequest,
+                "Malformed request body");
         }
         catch (Exception ex) when (IsConstraintViolation(ex))
         {
@@ -68,15 +78,9 @@ public sealed class ApiExceptionMiddleware(
             return;
         }
 
-        var reason = status switch
-        {
-            StatusCodes.Status400BadRequest => "Bad Request",
-            StatusCodes.Status401Unauthorized => "Unauthorized",
-            StatusCodes.Status409Conflict => "Conflict",
-            StatusCodes.Status429TooManyRequests => "Too Many Requests",
-            StatusCodes.Status503ServiceUnavailable => "Service Unavailable",
-            _ => "Internal Server Error"
-        };
+        var reason = Microsoft.AspNetCore.WebUtilities.ReasonPhrases.GetReasonPhrase(status) is { Length: > 0 } phrase
+            ? phrase
+            : "Internal Server Error";
         context.Response.Clear();
         context.Response.StatusCode = status;
         await problemDetailsService.WriteAsync(new ProblemDetailsContext

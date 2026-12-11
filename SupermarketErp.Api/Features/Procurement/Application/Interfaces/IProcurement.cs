@@ -31,6 +31,7 @@ public interface IProcurementRepository
     Task<IReadOnlyList<SupplierEntity>> ListSuppliers(CancellationToken ct);
     Task<SupplierEntity?> FindSupplier(Guid id, CancellationToken ct);
     Task<bool> SupplierExists(Guid id, CancellationToken ct);
+    Task<bool> SupplierHasOrders(Guid supplierId, CancellationToken ct);
     Task<IReadOnlyDictionary<Guid, string>> SupplierNames(CancellationToken ct);
     void Add(SupplierEntity supplier);
     void Remove(SupplierEntity supplier);

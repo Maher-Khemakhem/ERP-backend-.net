@@ -30,6 +30,10 @@ public sealed class ProductService(IProductRepository repository, IUnitOfWork un
         {
             var product = await repository.Find(productId, ct);
             if (product is null) return false;
+            // Lots, sales and purchase receipts refer to the product only by id (no database foreign key), so deleting
+            // a product that ever had stock would orphan its history. Hide it from the online store instead.
+            if (await repository.HasStockHistory(productId, ct))
+                throw new ConflictException("This product has stock history and cannot be deleted.");
             repository.Remove(product);
             return true;
         }, ct);

@@ -15,5 +15,8 @@ public sealed class ProductRepository(BusinessDbContext db) : IProductRepository
         db.ProductFamilies.AnyAsync(x => x.Id == familyId, ct);
 
     public void Add(ProductEntity product) => db.Products.Add(product);
+    public Task<bool> HasStockHistory(Guid productId, CancellationToken ct) =>
+        db.StockLevels.AnyAsync(x => x.ProductId == productId, ct);
+
     public void Remove(ProductEntity product) => db.Products.Remove(product);
 }

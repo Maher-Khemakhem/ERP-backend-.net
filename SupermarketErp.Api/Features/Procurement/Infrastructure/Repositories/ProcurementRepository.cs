@@ -14,6 +14,9 @@ public sealed class ProcurementRepository(BusinessDbContext db) : IProcurementRe
     public Task<bool> SupplierExists(Guid id, CancellationToken ct) =>
         db.Suppliers.AnyAsync(x => x.Id == id, ct);
 
+    public Task<bool> SupplierHasOrders(Guid supplierId, CancellationToken ct) =>
+        db.PurchaseOrders.AnyAsync(x => x.SupplierId == supplierId, ct);
+
     public async Task<IReadOnlyDictionary<Guid, string>> SupplierNames(CancellationToken ct) =>
         await db.Suppliers.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.Name, ct);
 

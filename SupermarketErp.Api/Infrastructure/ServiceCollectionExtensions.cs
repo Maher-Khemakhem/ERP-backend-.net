@@ -52,8 +52,10 @@ public static class ServiceCollectionExtensions
         services.AddScoped<JournalPoster>();
         services.AddScoped<IOutboxHandler, SaleCompletedHandler>();
         services.AddScoped<IOutboxHandler, OnlineSaleConfirmedHandler>();
+        services.AddScoped<IOutboxHandler, CashSessionOpenedHandler>();
         services.AddScoped<IOutboxHandler, CashSessionClosedHandler>();
         services.AddScoped<IOutboxHandler, GoodsReceivedHandler>();
+        services.AddScoped<IOutboxHandler, StockWrittenOffHandler>();
         services.AddScoped<IOutboxHandler, LowStockAlertHandler>();
         services.AddScoped<IOutboxHandler, PurchaseOrderEmailHandler>();
         services.AddSingleton<IEmailSender, SmtpEmailSender>();

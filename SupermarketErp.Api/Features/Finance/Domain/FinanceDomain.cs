@@ -284,6 +284,22 @@ public static class AutomaticPostings
         return lines;
     }
 
+    /// <summary>Goods written off: their cost leaves inventory as shrinkage (part of cost of goods sold). Empty at zero cost.</summary>
+    public static IReadOnlyList<JournalLineInput> WriteOff(decimal cost, string reason) =>
+        cost == 0 ? [] :
+        [
+            new(AccountCodes.CostOfGoodsSold, cost, 0, $"Shrinkage: {reason}"),
+            new(AccountCodes.Inventory, 0, cost, "Inventory written off")
+        ];
+
+    /// <summary>Opening a till: the float is taken from the bank into the drawer. Empty when there is no float.</summary>
+    public static IReadOnlyList<JournalLineInput> CashOpen(decimal openingFloat) =>
+        openingFloat == 0 ? [] :
+        [
+            new(AccountCodes.CashOnHand, openingFloat, 0, "Opening float into drawer"),
+            new(AccountCodes.Bank, 0, openingFloat, "Opening float withdrawn")
+        ];
+
     /// <summary>Closing a till: the counted cash goes to the bank, the drawer is emptied, the difference is a variance. Empty when nothing moved.</summary>
     public static IReadOnlyList<JournalLineInput> CashClose(decimal expectedCash, decimal countedCash)
     {

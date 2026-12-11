@@ -52,7 +52,10 @@ public interface IInventoryStock
     /// <summary>Products visible in the online store, optionally filtered by family and by name/SKU text.</summary>
     Task<IReadOnlyList<ProductInfo>> SearchOnlineProducts(string? search, Guid? familyId, CancellationToken ct);
 
-    /// <summary>On hand minus reserved, per product. Products that have never had stock are absent.</summary>
+    /// <summary>
+    /// What can still be sold today, per product: on hand minus reserved, in lots that have not expired. Products that
+    /// have never had stock are absent.
+    /// </summary>
     Task<IReadOnlyDictionary<Guid, decimal>> AvailableQuantities(IReadOnlyCollection<Guid> productIds, CancellationToken ct);
 
     // ---- stock movements (take part in the caller's transaction) ---------------------------
@@ -60,10 +63,19 @@ public interface IInventoryStock
     /// <summary>Adds a lot. Validates the unit against the product and requires an expiry date for perishables.</summary>
     Task ReceiveLot(LotReceipt receipt, CancellationToken ct);
 
-    /// <summary>Removes stock first-expired-first-out and returns the cost of goods sold.</summary>
+    /// <summary>
+    /// Removes stock first-expired-first-out and returns the cost of goods sold. Expired lots are never sold: they
+    /// wait for a write-off.
+    /// </summary>
     Task<decimal> Sell(Guid productId, decimal quantity, string unitType, CancellationToken ct);
 
-    /// <summary>Sets stock aside for an online order without removing it.</summary>
+    /// <summary>
+    /// Takes goods out of one lot without a sale (expired, damaged, lost), publishes <c>StockWrittenOff</c> and returns
+    /// their purchase cost. Reserved quantities cannot be written off.
+    /// </summary>
+    Task<decimal> WriteOff(Guid productId, Guid lotId, decimal quantity, string unitType, string? reason, CancellationToken ct);
+
+    /// <summary>Sets stock aside for an online order without removing it (never from an expired lot).</summary>
     Task Reserve(Guid productId, decimal quantity, string unitType, CancellationToken ct);
 
     /// <summary>Puts reserved stock back on the shelf (order cancelled or expired).</summary>

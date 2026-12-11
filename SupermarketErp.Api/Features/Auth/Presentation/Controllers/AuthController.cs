@@ -31,6 +31,27 @@ public sealed class AuthController(
         return Ok(await service.Login(request, false, ct));
     }
 
+    /// <summary>Exchanges a refresh token for a new access token. The refresh token is rotated: use the returned one next.</summary>
+    [HttpPost("api/auth/refresh")]
+    [HttpPost("api/store/auth/refresh")]
+    [AllowAnonymous]
+    public async Task<ActionResult<AuthResponse>> Refresh(
+        [FromBody] RefreshRequest request,
+        CancellationToken ct) =>
+        Ok(await service.Refresh(request.RefreshToken, ct));
+
+    /// <summary>Revokes the refresh token (and the rest of its login). Always succeeds so it is safe to call twice.</summary>
+    [HttpPost("api/auth/logout")]
+    [HttpPost("api/store/auth/logout")]
+    [AllowAnonymous]
+    public async Task<IActionResult> Logout(
+        [FromBody] RefreshRequest request,
+        CancellationToken ct)
+    {
+        await service.Logout(request.RefreshToken, ct);
+        return NoContent();
+    }
+
     [HttpGet("api/auth/me")]
     [Authorize]
     public async Task<ActionResult<UserView>> Me(CancellationToken ct)
@@ -44,8 +65,37 @@ public sealed class AuthController(
 
     [HttpGet("api/auth/users")]
     [Authorize(Policy = Policies.Admin)]
-    public async Task<ActionResult<IReadOnlyList<UserView>>> ListUsers(CancellationToken ct) =>
-        Ok(await service.ListUsers(ct));
+    public async Task<IActionResult> ListUsers(
+        [FromQuery] int? page,
+        [FromQuery] int? size,
+        [FromQuery] string? q,
+        [FromQuery] string? kind,
+        CancellationToken ct)
+    {
+        var paging = PageParams.Of(page, size);
+        var needle = TextSearch.Needle(q);
+        var kindFilter = TextSearch.Filter("kind", kind, UserKinds);
+        var all = (await service.ListUsers(ct))
+            .OrderBy(user => TextSearch.SortKey(user.Username), StringComparer.Ordinal)
+            .ToArray();
+        var rows = all
+            .Where(user => kindFilter is null || kindFilter == KindOf(user))
+            .Where(user => TextSearch.Matches(needle, user.DisplayName, user.Username))
+            .ToArray();
+        return Ok(Paging.Respond(rows, paging, () =>
+        {
+            long customers = all.LongCount(user => KindOf(user) == CustomerKind);
+            return new Dictionary<string, long> { ["all"] = all.Length, ["staff"] = all.Length - customers, ["customers"] = customers };
+        }));
+    }
+
+    private const string StaffKind = "STAFF";
+    private const string CustomerKind = "CUSTOMER";
+    private static readonly IReadOnlySet<string> UserKinds = new HashSet<string> { StaffKind, CustomerKind };
+
+    /// <summary>CUSTOMER for storefront accounts (only the CUSTOMER role), STAFF for everyone else.</summary>
+    private static string KindOf(UserView user) =>
+        user.Roles.Count > 0 && user.Roles.All(role => role == Roles.Customer) ? CustomerKind : StaffKind;
 
     [HttpPost("api/auth/users")]
     [Authorize(Policy = Policies.Admin)]

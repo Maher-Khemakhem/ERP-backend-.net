@@ -44,6 +44,9 @@ public sealed class ProcurementService(
         {
             var supplier = await repository.FindSupplier(id, ct);
             if (supplier is null) return false;
+            // A supplier with orders is part of the purchase history (and of Finance's invoices): keep it.
+            if (await repository.SupplierHasOrders(id, ct))
+                throw new ConflictException("This supplier has purchase orders and cannot be deleted.");
             repository.Remove(supplier);
             return true;
         }, ct);
@@ -125,7 +128,8 @@ public sealed class ProcurementService(
             order.Id, order.SupplierId, suppliers.GetValueOrDefault(order.SupplierId), order.Status,
             order.Lines.OrderBy(x => x.Id).Select(x => new OrderLineView(
                 x.Id, x.ProductId, Text(x.Quantity), x.UnitName, Text(x.UnitCost))).ToArray(),
-            Text(order.TotalCost), null, JavaInstantFormat.Format(order.PlacedAt), null, SupplierEmail(order))).ToArray();
+            // PlacedAt is written when the draft is created and never changed: it is the creation time.
+            Text(order.TotalCost), JavaInstantFormat.Format(order.PlacedAt), JavaInstantFormat.Format(order.PlacedAt), null, SupplierEmail(order))).ToArray();
     }
 
     // ---- low-stock alerts ------------------------------------------------------------------
